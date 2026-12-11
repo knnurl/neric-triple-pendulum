@@ -141,6 +141,26 @@ bool     Odrive_EstimatesFresh(void);
  * arrived for ODRIVE_HEARTBEAT_TIMEOUT_MS. Returns true if link is alive. */
 bool Odrive_Tick(uint32_t now_ms);
 
+/* ---- SDO bridge (MATLAB -> M4 -> M7 -> ODrive and back) ----------------- *
+ * RxSdo 0x004 payload: opcode u8, endpoint u16, reserved u8, value 4 B.
+ * TxSdo 0x005 payload: reserved u8, endpoint u16, reserved u8, value 4 B.
+ * The ODrive answers reads only; a write is reported OK once queued (read
+ * the endpoint back to verify). Result lands in g_shared.sdo_resp_*. */
+#define SDO_OP_READ          0u
+#define SDO_OP_WRITE         1u
+#define SDO_OP_GET_VERSION   2u   /* Get_Version 0x000: value = fw major|minor<<8|rev<<16|unreleased<<24 */
+
+#define SDO_ST_OK            1u
+#define SDO_ST_TIMEOUT       2u
+#define SDO_ST_REFUSED       3u   /* write while not idle */
+#define SDO_ST_TX_FAIL       4u
+
+#define SDO_TIMEOUT_MS       50u
+
+/* Start one request (main-loop context). allow_write gates SDO_OP_WRITE. */
+void Odrive_SdoRequest(uint8_t op, uint16_t endpoint, uint32_t value,
+                       uint32_t req_id, bool allow_write, uint32_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

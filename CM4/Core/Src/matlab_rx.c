@@ -213,6 +213,31 @@ static void apply_sysid_run(const uint8_t *payload, size_t payload_len)
     s_apply_cnt++;
 }
 
+static void apply_sdo(const uint8_t *payload, size_t payload_len)
+{
+    /* Layout: u8 op, u8 pad, u16 endpoint, u32 value, u32 req_id.
+     * M7 does the CAN exchange and refuses writes unless idle. */
+    if (payload_len < 12u) { s_bad_len_cnt++; return; }
+    uint8_t  op = payload[0];
+    uint16_t ep;
+    uint32_t value, req_id;
+    memcpy(&ep,     &payload[2], sizeof(ep));
+    memcpy(&value,  &payload[4], sizeof(value));
+    memcpy(&req_id, &payload[8], sizeof(req_id));
+    if (op > 2u) { s_range_cnt++; return; }
+
+    taskENTER_CRITICAL();
+    g_shared.sdo_opcode   = op;
+    g_shared.sdo_endpoint = ep;
+    g_shared.sdo_value    = value;
+    g_shared.sdo_req_id   = req_id;
+    g_shared.cmd_sdo      = 1u;
+    g_shared.command_seq++;
+    taskEXIT_CRITICAL();
+
+    s_apply_cnt++;
+}
+
 /* ========================================================================
  *  UDP RX callback (tcpip_thread context)
  * ===================================================================== */
@@ -258,6 +283,7 @@ static void udp_rx_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     case MATLAB_CMD_HOME:         apply_home();                              break;
     case MATLAB_CMD_ZERO_UPRIGHT: apply_zero_upright();                      break;
     case MATLAB_CMD_SYSID_RUN:    apply_sysid_run(payload, payload_len);     break;
+    case MATLAB_CMD_SDO:          apply_sdo(payload, payload_len);           break;
     default:
         s_bad_cmd_cnt++;
         break;

@@ -15,6 +15,7 @@ extern FDCAN_HandleTypeDef hfdcan1;
 /* ---- CANSimple command IDs (ODrive 0.6.x — authoritative per PDF) ------ *
  * Reference: ODrive Documentation 0.6.12, CAN Protocol section, Messages
  * table. Empirically verified against the working reference project. */
+#define CMD_GET_VERSION                  0x000u
 #define CMD_HEARTBEAT                    0x001u
 #define CMD_ESTOP                        0x002u
 #define CMD_GET_ERROR                    0x003u
@@ -48,6 +49,14 @@ static volatile bool            s_hb_ever       = false;
 static volatile bool            s_est_fresh     = false;
 static uint32_t                 s_est_seq_prev      = 0u;
 static uint32_t                 s_est_seq_change_ms = 0u;
+
+/* SDO bridge: one request in flight at a time. Set in main-loop context,
+ * resolved by the RX ISR (answer) or Odrive_Tick (timeout). */
+static volatile bool            s_sdo_pending   = false;
+static volatile uint8_t         s_sdo_op        = 0u;
+static volatile uint16_t        s_sdo_ep        = 0u;
+static volatile uint32_t        s_sdo_req_id    = 0u;
+static volatile uint32_t        s_sdo_t0_ms     = 0u;
 
 /* ---- Helpers ----------------------------------------------------------- */
 static inline uint32_t make_id(uint32_t cmd_id)
@@ -226,6 +235,51 @@ int Odrive_RequestEncoderEstimates(void)
     return fdcan_send_rtr(make_id(CMD_GET_ENCODER_ESTIMATES));
 }
 
+/* ---- SDO bridge -------------------------------------------------------- */
+/* Publish a result: payload fields first, barrier, then the id M4 watches. */
+static void sdo_publish(uint32_t req_id, uint8_t status, uint16_t ep, uint32_t value)
+{
+    g_shared.sdo_resp_value    = value;
+    g_shared.sdo_resp_endpoint = ep;
+    g_shared.sdo_resp_status   = status;
+    __DMB();
+    g_shared.sdo_resp_id       = req_id;
+}
+
+void Odrive_SdoRequest(uint8_t op, uint16_t endpoint, uint32_t value,
+                       uint32_t req_id, bool allow_write, uint32_t now_ms)
+{
+    if (op == SDO_OP_WRITE && !allow_write) {
+        sdo_publish(req_id, SDO_ST_REFUSED, endpoint, 0u);
+        return;
+    }
+    int rc;
+    if (op == SDO_OP_GET_VERSION) {
+        rc = fdcan_send_rtr(make_id(CMD_GET_VERSION));
+    } else {
+        uint8_t p[8] = {0};
+        p[0] = (op == SDO_OP_WRITE) ? 1u : 0u;
+        p[1] = (uint8_t)(endpoint     );
+        p[2] = (uint8_t)(endpoint >> 8);
+        memcpy(&p[4], &value, sizeof(uint32_t));
+        rc = fdcan_send(make_id(CMD_RX_SDO), p);
+    }
+    if (rc != 0) {
+        sdo_publish(req_id, SDO_ST_TX_FAIL, endpoint, 0u);
+        return;
+    }
+    if (op == SDO_OP_WRITE) {            /* the ODrive does not answer writes */
+        sdo_publish(req_id, SDO_ST_OK, endpoint, value);
+        return;
+    }
+    s_sdo_op     = op;
+    s_sdo_ep     = endpoint;
+    s_sdo_req_id = req_id;
+    s_sdo_t0_ms  = now_ms;
+    __DMB();
+    s_sdo_pending = true;
+}
+
 /* ---- Status accessors -------------------------------------------------- */
 bool Odrive_TakeStatus(odrive_status_t *out)
 {
@@ -286,6 +340,12 @@ bool Odrive_Tick(uint32_t now_ms)
         s_est_fresh = false;
     }
 
+    /* SDO request unanswered for SDO_TIMEOUT_MS -> report a timeout. */
+    if (s_sdo_pending && (now_ms - s_sdo_t0_ms) > SDO_TIMEOUT_MS) {
+        s_sdo_pending = false;
+        sdo_publish(s_sdo_req_id, SDO_ST_TIMEOUT, s_sdo_ep, 0u);
+    }
+
     /* Mirror ODrive motor-pos shadow into shared state for M4 telemetry. */
     g_shared.odrive_motor_pos = s_motor_pos;
 
@@ -327,5 +387,24 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
         s_motor_pos = pos;
         s_motor_vel = vel;
         s_motor_pos_seq++;
+    }
+    else if (cmd == CMD_TX_SDO) {
+        uint16_t ep = (uint16_t)(data[1] | ((uint16_t)data[2] << 8));
+        if (s_sdo_pending && s_sdo_op == SDO_OP_READ && ep == s_sdo_ep) {
+            uint32_t v;
+            memcpy(&v, &data[4], sizeof(uint32_t));
+            s_sdo_pending = false;
+            sdo_publish(s_sdo_req_id, SDO_ST_OK, ep, v);
+        }
+    }
+    else if (cmd == CMD_GET_VERSION) {
+        /* protocol, hw major, hw minor, hw variant, fw major, minor, rev, unreleased */
+        if (s_sdo_pending && s_sdo_op == SDO_OP_GET_VERSION) {
+            uint32_t v;
+            memcpy(&v, &data[4], sizeof(uint32_t));
+            s_sdo_pending = false;
+            sdo_publish(s_sdo_req_id, SDO_ST_OK,
+                        (uint16_t)(((uint16_t)data[1] << 8) | data[2]), v);
+        }
     }
 }

@@ -230,6 +230,23 @@ typedef struct {
     volatile uint16_t enc_err_dead[3];   /* frames rejected: all-zero    (wraps) */
     volatile uint16_t _pad_d;
 
+    /* --- ODrive SDO bridge (appended 2026-12-11; no offset above moves).
+     *     Request: M4 writes sdo_opcode/endpoint/value/req_id, then cmd_sdo=1,
+     *     then bumps command_seq; M7 clears cmd_sdo on consumption.
+     *     Response: M7 writes sdo_resp_value/endpoint/status, then __DMB(),
+     *     then sdo_resp_id = the request's id LAST (M4 sends a reply packet
+     *     when sdo_resp_id changes). ------------------------------------- */
+    volatile uint8_t  cmd_sdo;           /* M4 sets 1, M7 clears */
+    volatile uint8_t  sdo_opcode;        /* M4: SDO_OP_* (odrive.h) */
+    volatile uint16_t sdo_endpoint;      /* M4: ODrive endpoint id (flat_endpoints.json) */
+    volatile uint32_t sdo_value;         /* M4: raw 32-bit value for a write */
+    volatile uint32_t sdo_req_id;        /* M4: caller's request id, echoed back */
+    volatile uint32_t sdo_resp_id;       /* M7: id of the last answered request (written last) */
+    volatile uint32_t sdo_resp_value;    /* M7: raw 32-bit value read */
+    volatile uint16_t sdo_resp_endpoint; /* M7: endpoint answered (GET_VERSION: hw major<<8 | minor) */
+    volatile uint8_t  sdo_resp_status;   /* M7: SDO_ST_* (odrive.h) */
+    volatile uint8_t  _pad_e;
+
 } SharedState_t;
 
 /* The whole struct must fit the 4 KB D2 SRAM3 window mapped by both linker

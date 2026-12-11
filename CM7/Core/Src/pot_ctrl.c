@@ -245,6 +245,16 @@ void PotCtrl_Tick(void)
             RailLimits_ClearLatch();   /* release a latched end-switch trip */
         }
 
+        /* ODrive SDO request (config read/write bridge). Reads are allowed in
+         * any state (one extra CAN frame); writes only while idle, so a
+         * config change can never land mid-run. */
+        if (g_shared.cmd_sdo) {
+            g_shared.cmd_sdo = 0u;
+            Odrive_SdoRequest(g_shared.sdo_opcode, g_shared.sdo_endpoint,
+                              g_shared.sdo_value, g_shared.sdo_req_id,
+                              s_state == POT_STATE_IDLE, HAL_GetTick());
+        }
+
         /* Home request: establish rail zero (rail_limits.h). Blocking like
          * index search, abortable by a remote IDLE/SAFE_STOP. Only from a
          * non-moving state. */

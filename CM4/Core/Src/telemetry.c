@@ -113,6 +113,43 @@ static void send_packet(const TelemetryPacket_t *pkt)
     pbuf_free(p);
 }
 
+/* ---- ODrive SDO reply ---------------------------------------------------- *
+ * M7 publishes an answer by writing sdo_resp_id last; send one reply packet
+ * per new id. Polled at the telemetry rate (100 Hz). */
+#pragma pack(push, 1)
+typedef struct {
+    uint32_t magic;      /* MATLAB_SDO_REPLY_MAGIC */
+    uint32_t req_id;
+    uint32_t value;      /* raw 32 bits */
+    uint16_t endpoint;
+    uint8_t  status;     /* SDO_ST_*: 1 ok, 2 timeout, 3 refused, 4 tx fail */
+    uint8_t  _pad;
+} SdoReplyPacket_t;
+#pragma pack(pop)
+
+static void send_sdo_reply_if_new(void)
+{
+    static uint32_t s_last_id = 0u;
+    uint32_t id = g_shared.sdo_resp_id;
+    if (id == s_last_id) { return; }
+    s_last_id = id;
+    __DMB();
+    SdoReplyPacket_t r;
+    r.magic    = MATLAB_SDO_REPLY_MAGIC;
+    r.req_id   = id;
+    r.value    = g_shared.sdo_resp_value;
+    r.endpoint = g_shared.sdo_resp_endpoint;
+    r.status   = g_shared.sdo_resp_status;
+    r._pad     = 0u;
+    struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, sizeof(r), PBUF_RAM);
+    if (p == NULL) { return; }
+    memcpy(p->payload, &r, sizeof(r));
+    LOCK_TCPIP_CORE();
+    (void)udp_sendto(s_pcb, p, &s_remote_ip, MATLAB_SDO_REPLY_PORT);
+    UNLOCK_TCPIP_CORE();
+    pbuf_free(p);
+}
+
 /* ---- Task entry -------------------------------------------------------- */
 void StartTelemetryTask(void *argument)
 {
@@ -151,6 +188,7 @@ void StartTelemetryTask(void *argument)
     for (;;) {
         pack_payload(&pkt, seq++);
         send_packet(&pkt);
+        send_sdo_reply_if_new();
         g_shared.m4_heartbeat++;
         vTaskDelayUntil(&next, pdMS_TO_TICKS(TELEMETRY_PERIOD_MS));
     }

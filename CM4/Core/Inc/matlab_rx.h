@@ -84,6 +84,13 @@ extern "C" {
 #define MATLAB_CMD_ZERO_UPRIGHT   0x08u   /* no payload: capture pendulum upright zero */
 #define MATLAB_CMD_SYSID_RUN      0x09u   /* payload: u8 type, pad[3], f32 amp,
                                              f32 dur, f32 f0, f32 f1 (sysid.h) */
+#define MATLAB_CMD_SDO            0x0Au   /* payload: u8 op (0 read, 1 write, 2 get version),
+                                             u8 pad, u16 endpoint, u32 value, u32 req_id.
+                                             Answer: one SdoReplyPacket_t to MATLAB_SDO_REPLY_PORT. */
+
+/* ODrive SDO bridge reply (M4 -> MATLAB), sent once per answered request. */
+#define MATLAB_SDO_REPLY_PORT     5008u
+#define MATLAB_SDO_REPLY_MAGIC    0x524F4453u   /* 'SDOR' little-endian */
 
 /* Sane-value bounds — same limits as the ESP_link path.
  * SET_SETPOINT carries BOTH the velocity setpoint (|v| <= 10 rev/s) and the
