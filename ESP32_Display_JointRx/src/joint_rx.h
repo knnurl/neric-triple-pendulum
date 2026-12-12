@@ -23,14 +23,16 @@
 extern "C" {
 #endif
 
-/* Forward every packet to the STM32 over the esp_link UART as frame 0x30.
- * Needs M4 firmware with CM4/Core/Src/joint_link.c (2026-12-12 on). Older M4
- * firmware answers each unknown frame with a BAD_TYPE ACK: in the simulation
- * ("tools/joint_link_sim/run.sh current") that kept its TX line 15 % busy,
- * dropped 8 to 15 % of its telemetry frames (two runs) and buried real command ACKs under
- * ~900 BAD_TYPE a second. Set to 0 if the STM32 runs older firmware. */
+/* Forward every packet to the STM32 as esp_link frame 0x30.
+ * The cart receiver XIAO (ESP32C3_CartReceiver) builds this file with 1: it
+ * is the joints' path to the STM32 (USART6, 2 Mbaud). The display leaves it
+ * at 0 and only shows the joints; set 1 there only to run without the cart
+ * receiver (then the joints share the display's console UART, 921600).
+ * Needs M4 firmware with CM4/Core/Src/joint_link.c (2026-12-12 on): older
+ * firmware answers each 0x30 with a BAD_TYPE ACK, which at 1 kHz kept its TX
+ * line 15 % busy and dropped 8 to 15 % of its telemetry in the simulation. */
 #ifndef JOINT_FORWARD_TO_STM32
-#define JOINT_FORWARD_TO_STM32 1
+#define JOINT_FORWARD_TO_STM32 0
 #endif
 
 /* The link 2 node, as its boot line prints it ("MAC A8:46:74:DD:EC:08",

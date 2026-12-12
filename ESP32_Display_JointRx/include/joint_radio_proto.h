@@ -2,14 +2,18 @@
  * joint_radio_proto.h: joints 2 and 3 over the radio.
  *
  *  Link 2 carries a XIAO ESP32C3 that reads the joint 2 and joint 3 AS5047Ps
- *  at 1 kHz and broadcasts one ESP-NOW packet per sample. The display
- *  ESP32-S3 receives it and (optionally) forwards it to the STM32 over the
- *  existing esp_link UART as frame type ESPLINK_TYPE_JOINTS.
+ *  at 1 kHz and broadcasts one ESP-NOW packet per sample. A second XIAO on
+ *  the cart (ESP32C3_CartReceiver) forwards each packet to the STM32 as
+ *  esp_link frame ESPLINK_TYPE_JOINTS over a one-way UART at
+ *  JR_CART_UART_BAUD (M4 joint_uart.c). The display ESP32-S3 hears the same
+ *  broadcast and shows it; it can also forward over its console UART
+ *  (JOINT_FORWARD_TO_STM32, off by default).
  *
  *  Keep this file BYTE-IDENTICAL in:
  *    ESP32C3_JointNode/include/joint_radio_proto.h
+ *    ESP32C3_CartReceiver/include/joint_radio_proto.h
  *    ESP32_Display_JointRx/include/joint_radio_proto.h
- *  (and later Common/Inc on the STM32 when the M4 learns ESPLINK_TYPE_JOINTS).
+ *    Common/Inc/joint_radio_proto.h (STM32)
  *
  *  Timing model: no clock sync. Every sample carries its age at the moment
  *  the node handed the packet to the radio, so sample time on the receiver is
@@ -33,6 +37,9 @@ extern "C" {
 #define JR_SAMPLE_HZ      1000u
 #define JR_NSAMP          3u      /* newest sample plus the two before it */
 #define JR_COUNTS_PER_REV 16384u  /* AS5047P, 14 bit */
+#define JR_CART_UART_BAUD 2000000u  /* cart receiver -> STM32 USART6, one way;
+                                       exact on both (C3 80 MHz / 40,
+                                       STM32 100 MHz / 50) */
 
 /* JrSample_t.raw[]: bits 13..0 are the angle in counts (ANGLECOM, with
  * dynamic angle error compensation). The two top bits are flags. */
