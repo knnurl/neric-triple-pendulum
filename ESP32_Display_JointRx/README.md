@@ -10,7 +10,7 @@ applies.
 | File | What |
 |---|---|
 | `include/joint_radio_proto.h` | Packet format. Byte-identical to the node's copy. |
-| `src/joint_rx.cpp`, `.h` | ESP-NOW receiver, link statistics, optional forward to the STM32 |
+| `src/joint_rx.cpp`, `.h` | ESP-NOW receiver, link statistics, forward to the STM32 |
 | `src/ui.cpp` | EXPERT page: "JOINTS 2 + 3 RADIO" block with both angles and the link state. It works without the STM32. |
 | `src/main.cpp` | Starts the receiver after the display; one `jr ...` log line a second on USB serial |
 | `src/uart_link.cpp` | `UartLink_SendJoints()`: frame type `ESPLINK_TYPE_JOINTS` (0x30) |
@@ -31,21 +31,25 @@ simulated node, radio and STM32: `tools/joint_link_sim/run.sh`.
   can't delay a packet.
 - **Node lock.** The receiver locks onto the first node it hears. It switches
   to another node only after the first has been silent for 1 s.
-- **Forwarding to the STM32 is off** (`JOINT_FORWARD_TO_STM32` in
+- **Forwarding to the STM32 is on** (`JOINT_FORWARD_TO_STM32` in
   `src/joint_rx.h`).
-  - Why: today's M4 answers every frame type it doesn't know with a
-    `BAD_TYPE` ACK. Simulated at 1 kHz (`tools/joint_link_sim/run.sh
-    current`), that kept the M4's TX line 15 % busy and dropped 8 % of its
-    telemetry frames. About 900 `BAD_TYPE` ACKs a second also buried the real
-    command ACKs on the EXPERT page.
-  - Before you turn it on, the M4 needs a handler for type 0x30. The handler
-    stores the packet and its arrival time, and sends no ACK.
-  - Each frame is 43 bytes, about 470 us at 921 600 baud, so the
+  - **Needs M4 firmware with the 0x30 handler**
+    (`CM4/Core/Src/joint_link.c`, 2026-12-12 on). It publishes every
+    sample, with its own time on the shared TIM5 clock, to
+    `g_shared.joint_ring[]` for the M7, and sends no ACK.
+  - **Older M4 firmware** answers each 0x30 with a `BAD_TYPE` ACK. Simulated
+    at 1 kHz (`tools/joint_link_sim/run.sh current`), that kept its TX line
+    15 % busy, dropped 8 to 15 % of its telemetry frames (two runs), and buried the real
+    command ACKs under about 900 `BAD_TYPE` ACKs a second. Set the switch
+    to 0 for such firmware.
+  - **Bandwidth:** each frame is 43 bytes, 467 us at 921 600 baud, so the
     display-to-STM32 direction runs about half full.
-  - The STM32 then computes each sample's time as: frame end − 467 us
-    (UART) − `fwd_us` − link latency (measure it once) − `age_us`.
+  - **Sample time on the M4:** frame end − 467 us (UART) − `fwd_us` − radio
+    latency − `age_us`. The radio latency is `JOINT_RADIO_LATENCY_US` in
+    `CM4/Core/Inc/joint_link.h`: 300 us, an estimate that still needs
+    measuring.
 - **STM32 link:** one soldered wire plus the Sensor AD header (see "Wiring
-  to STM32" below). Forwarding stays off until the M4 handles type 0x30.
+  to STM32" below).
 - **Radio and RGB panel together** are a known ESP32-S3 risk: Wi-Fi traffic
   can make an RGB panel drift or tear. If the picture tears when the node is
   on, that's the cause. The fixes are bounce buffers or a lower PCLK (see

@@ -22,13 +22,14 @@
 extern "C" {
 #endif
 
-/* Forward every packet to the STM32 over the esp_link UART.
- * Keep at 0 until the M4 handles ESPLINK_TYPE_JOINTS. Today's M4 answers each
- * unknown frame with a BAD_TYPE ACK. In the simulation (tools/joint_link_sim,
- * "run.sh current") that kept its TX line 15 % busy, dropped 8 % of its
- * telemetry frames and buried real command ACKs under ~900 BAD_TYPE a second. */
+/* Forward every packet to the STM32 over the esp_link UART as frame 0x30.
+ * Needs M4 firmware with CM4/Core/Src/joint_link.c (2026-12-12 on). Older M4
+ * firmware answers each unknown frame with a BAD_TYPE ACK: in the simulation
+ * ("tools/joint_link_sim/run.sh current") that kept its TX line 15 % busy,
+ * dropped 8 to 15 % of its telemetry frames (two runs) and buried real command ACKs under
+ * ~900 BAD_TYPE a second. Set to 0 if the STM32 runs older firmware. */
 #ifndef JOINT_FORWARD_TO_STM32
-#define JOINT_FORWARD_TO_STM32 0
+#define JOINT_FORWARD_TO_STM32 1
 #endif
 
 /* No packet for this long counts as an outage: the same 10 ms after which
