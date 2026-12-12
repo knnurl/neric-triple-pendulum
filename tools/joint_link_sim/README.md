@@ -1,0 +1,62 @@
+# Joint link simulation
+
+Runs the real joint node and display receiver code on the PC, against
+simulated hardware and a simulated STM32. No boards needed.
+
+```
+tools/joint_link_sim/run.sh            # 20 s run with all the checks; exit 0 = pass
+tools/joint_link_sim/run.sh current    # 8 s against today's M4, which doesn't know frame type 0x30
+```
+
+You need Windows, LLVM `clang++` (`CXX=` to override) and Python 3 (`PY=` to
+override). Logs and reports are written to `build/`.
+
+| Part | What runs |
+|---|---|
+| Node | `ESP32C3_JointNode/src/main.cpp` and `as5047p.cpp`, unchanged, ticking at 1 kHz in real time |
+| Sensors | Two register-level AS5047Ps (`sim_platform.cpp`). Joint 2 swings 150 + 100 sin(pi t) deg; joint 3 turns at 4 rev/s. |
+| Radio | 350 to 500 us latency and 1 % random loss, plus scripted events (below) |
+| Display | `ESP32_Display_JointRx/src/joint_rx.cpp` (forwarding on) and `uart_link.cpp`, unchanged |
+| STM32 | `tools/esp_link_sim.py` over TCP in place of USART2 |
+
+The node's clock runs 40 ppm fast with an offset. That lets the test show
+whether sample times depend on the two clocks agreeing.
+
+**Scripted events**
+
+| Time | Event |
+|---|---|
+| 5 s | 2 packets lost in a row; nothing should be lost |
+| 7 s | 4 packets lost in a row; 2 samples gone |
+| 9 s | a 25 ms outage |
+| 11 s | joint 2 magnet weak for 0.5 s |
+| 13 s | joint 3 sensor unplugged for 0.3 s |
+| 14 s | one flipped bit on a joint 2 reply |
+| 15 s | a second node talking for 0.2 s |
+| 16 s | a malformed packet |
+| 17 s | a duplicate packet |
+| 3 s | 10 UI commands sent while frames are being forwarded |
+
+**What it checks**
+
+The harness compares the display's counters with what the radio actually did:
+packets, losses, unrecoverable samples, outages, node changes, malformed
+packets, queue drops, and STM32 telemetry arriving.
+
+The simulated STM32 checks:
+- CRCs;
+- that repeated samples match;
+- that no foreign frames were forwarded;
+- that missing samples equal the display's count;
+- the bad and weak flag counts;
+- joint 2's angle against the truth;
+- that the rebuilt sample times don't drift with the node's clock.
+
+**What it can't tell you:**
+- real radio loss and latency;
+- whether the 24 Mbit/s rate takes effect;
+- SPI signal integrity;
+- RGB panel interaction;
+- FreeRTOS priorities on the chips.
+
+The bench test in `ESP32C3_JointNode/README.md` covers those.

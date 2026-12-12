@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Joint link simulation: builds the real node and display sources for the PC and
+# runs them against the simulated STM32 (tools/esp_link_sim.py).
+#   tools/joint_link_sim/run.sh            # 20 s, M4 with a JOINTS handler: the checks
+#   tools/joint_link_sim/run.sh current    # 8 s, today's M4: what 1 kHz forwards cost
+# Needs Windows, LLVM clang++ and Python 3. Writes to tools/joint_link_sim/build/.
+set -u
+cd "$(dirname "$0")"
+R=../..
+CXX=${CXX:-"/c/Program Files/LLVM/bin/clang++.exe"}
+PY=${PY:-python}
+MODE=${1:-joints}
+OUT=build
+mkdir -p $OUT
+
+F="-std=c++17 -O2 -Wall -Istubs -D_USE_MATH_DEFINES -D_CRT_SECURE_NO_WARNINGS"
+N="-I$R/ESP32C3_JointNode/include -DSerial=g_node_serial"
+D="-I$R/ESP32_Display_JointRx/include -I$R/ESP32_Display_JointRx/src -DJOINT_FORWARD_TO_STM32=1 -DSerial=g_disp_serial"
+set -e
+"$CXX" $F $N -Dsetup=node_setup -Dloop=node_loop -c $R/ESP32C3_JointNode/src/main.cpp -o $OUT/node_main.o
+"$CXX" $F $N -c $R/ESP32C3_JointNode/src/as5047p.cpp -o $OUT/as5047p.o
+"$CXX" $F $D -c $R/ESP32_Display_JointRx/src/joint_rx.cpp -o $OUT/joint_rx.o
+"$CXX" $F $D -c $R/ESP32_Display_JointRx/src/uart_link.cpp -o $OUT/uart_link.o
+"$CXX" $F -I$R/ESP32_Display_JointRx/include -c sim_platform.cpp -o $OUT/sim_platform.o
+"$CXX" $OUT/node_main.o $OUT/as5047p.o $OUT/joint_rx.o $OUT/uart_link.o $OUT/sim_platform.o \
+    -o $OUT/joint_link_sim.exe -lws2_32 -lwinmm
+set +e
+
+rm -f $OUT/display.json $OUT/stm32.json
+if [ "$MODE" = current ]; then SECS=8; else SECS=20; fi
+"$PY" ../esp_link_sim.py --m4 "$MODE" --port 5011 --seconds $((SECS + 30)) \
+    --display-report $OUT/display.json --report $OUT/stm32.json > $OUT/stm32.log 2>&1 &
+SIM=$!
+sleep 1
+$OUT/joint_link_sim.exe --seconds $SECS --port 5011 --report $OUT/display.json | tee $OUT/harness.log
+H=${PIPESTATUS[0]}
+wait $SIM
+S=$?
+cat $OUT/stm32.log
+if [ "$MODE" = current ]; then exit 0; fi
+echo "harness exit $H, simulated STM32 exit $S"
+[ $H -eq 0 ] && [ $S -eq 0 ]
