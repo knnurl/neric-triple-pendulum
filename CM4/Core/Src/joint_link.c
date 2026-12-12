@@ -60,6 +60,7 @@ int JointLink_OnFrame(const uint8_t *payload, uint8_t len, uint32_t t_end_us)
         return -1;
     }
     g_shared.joint_frames++;
+    g_shared.joint_rssi = f.rssi_dbm;
 
     /* When the node handed this packet to its radio, on the shared clock. */
     uint32_t t_send = t_end_us - JOINT_UART_FRAME_US - f.fwd_us - JOINT_RADIO_LATENCY_US;

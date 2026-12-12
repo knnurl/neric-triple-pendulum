@@ -26,7 +26,8 @@ FDIR = fileparts(mfilename('fullpath'));
 %% ---- Constants (mirror the firmware) -----------------------------------
 TELE_MAGIC = uint32(hex2dec('54454C45'));   % 'TELE'
 CMD_MAGIC  = uint32(hex2dec('44434D50'));   % 'PCMD'
-PKT_SIZE   = 106;
+PKT_SIZE   = 106;                            % firmware before 2026-12-12
+PKT_SIZE_JR = 118;                           % + joints 2 + 3 radio health
 TICK_S     = 0.05;                          % panel refresh
 WIN_S      = 30;                            % plot window
 HIST_N     = 600;                           % 30 s at 20 Hz: every 5th telemetry packet (keeps the window responsive)
@@ -72,6 +73,7 @@ s = struct('rx_ok', 0, 'rx_bad', 0, 'drop', 0, 'last_seq', 0, 't_last', -inf, ..
            'p', [], 'rate', 0, 'rate_n', 0, 'rate_t', tic, 'loop_hz', NaN, ...
            'loop_ref', [], 'enc_prev', 0, 'enc_rising', false, ...
            'theta0', NaN, 'joint0', [0 0], 'th_prev', NaN, 'thdot', 0, 'kdelta', zeros(1, 6), ...
+           'jr_ref', [], 'jr_rate', NaN, 'jr_lost_ref', 0, 'jr_lost_new', 0, ...
            'hist_t', nan(1, HIST_N), 'hist_th', nan(1, HIST_N), 'hist_x', nan(1, HIST_N), ...
            'hist_u', nan(1, HIST_N), 'hi', 0, 't0', tic, 'tick', 0, ...
            'run', struct('active', false), 'sdo_q', {{}}, 'sdo_inflight', [], ...
@@ -96,10 +98,11 @@ root = uigridlayout(outer, [4 1], 'RowHeight', {'fit', 52, '1x', 66}, 'Padding',
 root.Layout.Row = 1; root.Layout.Column = 1;
 
 % -- status strip: only things that can be wrong
-chiprow = uigridlayout(root, [1 7], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'}, ...
+chiprow = uigridlayout(root, [1 8], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'}, ...
                        'Padding', 0, 'ColumnSpacing', 6, 'BackgroundColor', T.page);
 ch.link = chip(chiprow, 'Link'); ch.odrv = chip(chiprow, 'ODrive'); ch.loop = chip(chiprow, 'M7 loop');
 ch.enc = chip(chiprow, 'Encoder'); ch.rail = chip(chiprow, 'Rail'); ch.sup = chip(chiprow, 'Supply');
+ch.radio = chip(chiprow, 'Radio');   % joints 2 + 3
 
 % -- banner: one line, state word then why and the next step
 bpan = uigridlayout(root, [1 3], 'RowHeight', {'1x'}, 'ColumnWidth', {5, 'fit', '1x'}, ...
@@ -456,7 +459,7 @@ start(tmr);
         dg = read(u_rx, n, "uint8");
         for k = 1:numel(dg)
             b = uint8(dg(k).Data);
-            if numel(b) ~= PKT_SIZE || typecast(b(1:4), 'uint32') ~= TELE_MAGIC
+            if ~any(numel(b) == [PKT_SIZE PKT_SIZE_JR]) || typecast(b(1:4), 'uint32') ~= TELE_MAGIC
                 s.rx_bad = s.rx_bad + 1; continue
             end
             p = parse_packet(b);
@@ -484,6 +487,38 @@ start(tmr);
         end
         if toc(s.rate_t) >= 1
             s.rate = s.rate_n / toc(s.rate_t); s.rate_n = 0; s.rate_t = tic;
+        end
+        % joints 2 + 3: frame rate and new losses over about a second, on the STM32 clock
+        if ~isempty(s.p) && isfield(s.p, 'jr_frames')
+            p = s.p;
+            if isempty(s.jr_ref)
+                s.jr_ref = [double(p.jr_frames), double(p.ts)]; s.jr_lost_ref = double(p.jr_lost);
+            elseif double(p.ts) - s.jr_ref(2) >= 1000
+                dts = double(p.ts) - s.jr_ref(2);
+                s.jr_rate = (double(p.jr_frames) - s.jr_ref(1)) / (dts / 1000);
+                s.jr_lost_new = double(p.jr_lost) - s.jr_lost_ref;
+                s.jr_ref = [double(p.jr_frames), double(p.ts)]; s.jr_lost_ref = double(p.jr_lost);
+            end
+        end
+    end
+
+    function refresh_radio_chip(p, live)
+        % Joints 2 + 3 over the radio: valid bits and age from the M7, frames,
+        % losses and RSSI from the M4 (firmware 2026-12-12 on).
+        if ~live || ~isfield(p, 'jr_frames'), set_chip(ch.radio, 'normal', '—'); return; end
+        if p.jr_frames == 0, set_chip(ch.radio, 'normal', 'off'); return; end
+        v2 = bitand(p.jr_valid, 1) > 0; v3 = bitand(p.jr_valid, 2) > 0;
+        rate = ternary(isnan(s.jr_rate), '', sprintf('%.0f/s · ', s.jr_rate));
+        if v2 && v3
+            if s.jr_lost_new > 0
+                set_chip(ch.radio, 'warn', sprintf('%s%d lost · %d dBm', rate, s.jr_lost_new, p.jr_rssi));
+            else
+                set_chip(ch.radio, 'active', sprintf('%s%d dBm', rate, p.jr_rssi));
+            end
+        elseif p.jr_age_us == 65535 || p.jr_age_us >= 10000
+            set_chip(ch.radio, 'fault', ternary(p.jr_age_us == 65535, 'stale', sprintf('stale %.0f ms', p.jr_age_us / 1000)));
+        else
+            set_chip(ch.radio, 'fault', sprintf('joint %s sensor bad', ternary(v2, '3', ternary(v3, '2', '2 + 3'))));
         end
     end
 
@@ -527,6 +562,7 @@ start(tmr);
         set_chip(ch.enc, enc_lvl, enc_txt);
         rs = min(double(p.rail_state), 4);
         set_chip(ch.rail, pick({'warn', 'active', 'warn', 'fault', 'fault'}, rs + 1), RAIL_NAME{rs + 1});
+        refresh_radio_chip(p, live);
         v = s.live.vbus;
         if isnan(v), set_chip(ch.sup, 'normal', '—');
         else
@@ -1205,6 +1241,11 @@ p.m4_fault = typecast(b(57:60), 'uint32');
 p.ctrl_mode = b(61); p.cmd_mode = b(62); p.ctrl_src = b(63); p.rail_state = b(64);
 p.command_seq = typecast(b(73:76), 'uint32');
 p.enc_raw = double(typecast(b(77:82), 'uint16')); p.enc_diaagc = double(typecast(b(83:88), 'uint16'));
+if numel(b) >= 118                     % joints 2 + 3 radio health (firmware 2026-12-12 on)
+    p.jr_frames = typecast(b(107:110), 'uint32'); p.jr_lost = typecast(b(111:114), 'uint32');
+    p.jr_age_us = double(typecast(b(115:116), 'uint16')); p.jr_valid = double(b(117));
+    p.jr_rssi = double(typecast(b(118), 'int8'));
+end
 end
 
 function a = wrap_pi(a)

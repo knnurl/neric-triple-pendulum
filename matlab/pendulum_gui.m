@@ -399,7 +399,7 @@ fig.CloseRequestFcn = @on_close;
             dg = read(u_rx, n, "uint8");
             for k = 1:numel(dg)
                 b = uint8(dg(k).Data);
-                if numel(b) ~= PKT_SIZE; s.rx_bad = s.rx_bad+1; continue; end
+                if numel(b) < PKT_SIZE; s.rx_bad = s.rx_bad+1; continue; end   % 118 B since 2026-12-12 (radio block appended)
                 if typecast(b(1:4),'uint32') ~= TELE_MAGIC; s.rx_bad = s.rx_bad+1; continue; end
                 p = parse_packet(b);
                 gap = double(p.seq) - double(s.last_seq);

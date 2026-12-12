@@ -129,12 +129,20 @@ typedef struct {
     uint16_t enc_err_parity[3];  /* rejected frames per cause, wrapping u16 */
     uint16_t enc_err_ef[3];
     uint16_t enc_err_dead[3];
+
+    /* --- Joints 2 + 3 over the radio (appended 2026-12-12: 106 -> 118 B;
+     *     the panel takes either size) ------------------------------------ */
+    uint32_t joint_frames;       /* M4: radio frames accepted (counter) */
+    uint32_t joint_lost;         /* M4: samples missing even after the repeats (counter) */
+    uint16_t joint_age_us;       /* M7: newest sample's age, saturating (0 = none yet) */
+    uint8_t  joint_valid;        /* M7: bit0 joint 2 valid, bit1 joint 3 valid, bit2 zeroed */
+    int8_t   joint_rssi;         /* dBm, as the display heard the node */
 } TelemetryPacket_t;
 #pragma pack(pop)
 
 /* Static assertion: keep the wire-format size locked. */
 #if defined(__GNUC__)
-_Static_assert(sizeof(TelemetryPacket_t) == 106,
+_Static_assert(sizeof(TelemetryPacket_t) == 118,
                "TelemetryPacket_t size changed — update MATLAB parser");
 #endif
 

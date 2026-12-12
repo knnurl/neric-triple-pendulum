@@ -18,7 +18,8 @@
  *                 ctrl_src, cmd_set_mode, cmd_clear_errors, cmd_home,
  *                 cmd_zero_upright, cmd_sysid, sysid_* params, idlog_tail,
  *                 m4_fault_flags, hardfault_log fields (D3, separate region),
- *                 joint_* (joints 2 + 3 ring, joint_link.c)
+ *                 joint_* (joints 2 + 3 ring, joint_link.c) except the
+ *                 M7-written joint_valid and joint_age_us (joint_est.c)
  *   (cmd_* request flags are the one sanctioned exception: M4 sets to 1,
  *    M7 clears to 0 on consumption — a handshake, not a shared counter.)
  *
@@ -274,6 +275,14 @@ typedef struct {
         volatile uint8_t  diag[2];       /* JR_DIAG_* from the packet that delivered it */
         volatile uint8_t  agc[2];        /* AS5047P AGC, same packet */
     } joint_ring[JOINT_RING_LEN];        /* 16 B x 16 = 256 B */
+
+    /* --- Joints 2 + 3 health, for telemetry (appended 2026-12-12) ------- */
+    volatile uint8_t  joint_valid;       /* M7 (joint_est.c): bit0 joint 2 valid,
+                                            bit1 joint 3 valid, bit2 zeroed */
+    volatile int8_t   joint_rssi;        /* M4 (joint_link.c): dBm of the last frame,
+                                            as the display's radio heard the node */
+    volatile uint16_t joint_age_us;      /* M7: newest sample's age at the last tick,
+                                            saturates at 0xFFFF (0 = none yet) */
 
 } SharedState_t;
 

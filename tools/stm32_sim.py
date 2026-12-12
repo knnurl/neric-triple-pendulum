@@ -17,12 +17,12 @@ HOST = '127.0.0.1'
 DUR = float(sys.argv[1]) if len(sys.argv) > 1 else 600
 tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind((HOST, 5005)); rx.setblocking(False)
-FMT = '<3I3f4f5I4B2fI15H'
+FMT = '<3I3f4f5I4B2fI15H' + 'IIHBb'   # + joints 2 + 3 radio health (118 B, firmware 2026-12-12 on)
 SDO_VALUES = {1: ('f', 43.8), 2: ('f', 0.02), 556: ('f', 24.0), 582: ('f', 22.0), 207: ('I', 0), 208: ('I', 0),
               162: ('f', 50.0), 161: ('f', 40.0), 163: ('f', 2.5), 164: ('f', -1.0), 160: ('f', 0.0), 195: ('I', 1),
               196: ('f', 2.0), 305: ('f', 15.0), 306: ('f', 22.0), 292: ('f', 0.0827), 374: ('f', 12.0), 234: ('I', 1),
               233: ('f', 0.5), 265: ('I', 2), 264: ('I', 100)}
-st = dict(mode=0, cmd_mode=0, src=0, rail=0, x=-9.2, v=0.0, target=None, centred=False, seq=0, cmd_seq=0,
+st = dict(zeroed=False, mode=0, cmd_mode=0, src=0, rail=0, x=-9.2, v=0.0, target=None, centred=False, seq=0, cmd_seq=0,
           sysid_end=0.0, sysid_type=0, faults=0, cmd_rx=0)
 t0 = time.time(); loop = 0; logseq = 0; ring = []
 
@@ -58,7 +58,7 @@ def handle(d, now):
     elif cid == 7:
         if st['mode'] == 0: st.update(rail=1, x=0.0); log('HOME ok (unwired: zero here)')
         else: log('HOME refused: not idle')
-    elif cid == 8: log('ZERO_UPRIGHT')
+    elif cid == 8: st['zeroed'] = True; log('ZERO_UPRIGHT (joints 2 + 3 zeroed too)')
     elif cid == 9:
         typ = p[0]; amp, dur, f0, f1 = struct.unpack('<4f', p[4:20])
         if st['mode'] != 0: log('SYSID refused: not idle')
@@ -94,9 +94,12 @@ while time.time() - t0 < DUR:
             batch = ring[:40]; del ring[:40]; logseq += 1
             tx.sendto(struct.pack('<IIHH', 0x474C4449, logseq, len(batch), 0) + b''.join(batch), (HOST, 5007))
     st['seq'] += 1
-    pkt = struct.pack(FMT, 0x54454C45, st['seq'], int((now - t0) * 1000) & 0xFFFFFFFF, th, th, th,
+    jr_frames = int((now - t0) * 1000)                     # radio joints: 1 kHz, nothing lost
+    j2, j3 = 0.3 + 0.2 * math.sin(1.3 * now), 5.9 + 0.15 * math.sin(0.9 * now)   # raw joint angles, rad
+    pkt = struct.pack(FMT, 0x54454C45, st['seq'], int((now - t0) * 1000) & 0xFFFFFFFF, th, j2, j3,
                       st['x'], st['v'] if st['mode'] == 5 else 0.0, 0.0, st['x'], loop, loop, 0, st['faults'], 0,
                       st['mode'], st['cmd_mode'], st['src'], st['rail'], float(st['cmd_rx']), 0.0, st['cmd_seq'],
-                      0x9123, 0x9123, 0x9123, 0x0080, 0x0080, 0x0080, *([0] * 9))
+                      0x9123, 0x9123, 0x9123, 0x0080, 0x0080, 0x0080, *([0] * 9),
+                      jr_frames, 0, 1500, 0x3 | (0x4 if st['zeroed'] else 0), -45)
     tx.sendto(pkt, (HOST, 5006))
     time.sleep(0.01)

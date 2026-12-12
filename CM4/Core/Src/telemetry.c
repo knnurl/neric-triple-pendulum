@@ -89,6 +89,12 @@ static void pack_payload(TelemetryPacket_t *pkt, uint32_t seq)
         pkt->enc_err_ef[i]     = g_shared.enc_err_ef[i];
         pkt->enc_err_dead[i]   = g_shared.enc_err_dead[i];
     }
+
+    pkt->joint_frames = g_shared.joint_frames;
+    pkt->joint_lost   = g_shared.joint_lost;
+    pkt->joint_age_us = g_shared.joint_age_us;
+    pkt->joint_valid  = g_shared.joint_valid;
+    pkt->joint_rssi   = g_shared.joint_rssi;
 }
 
 /* ---- Send one packet ---------------------------------------------------- *
