@@ -12,6 +12,8 @@
 #include "odrive.h"
 #include "as5047p.h"
 #include "rail_limits.h"
+#include "cart_brake.h"
+#include "joint_est.h"
 #include <math.h>
 
 /* ---- Module state -------------------------------------------------------- */
@@ -22,6 +24,8 @@ static float     s_x_ref     = 0.0f;   /* regulation target (rail frame, rev) */
 static float     s_u_hold    = 0.0f;   /* torque held between 1 kHz updates */
 static uint32_t  s_run_ticks = 0u;     /* 1 kHz ticks since Start (== ms) */
 static bal_end_t s_last_end  = BAL_END_NONE;
+static bool      s_braking   = false;  /* ending with a controlled stop */
+static cart_brake_t s_brake;
 
 /* Fader-during-balance input (C15, see header). Volatile: written from the
  * main loop, read on the 1 kHz tick; a single aligned float store is
@@ -59,7 +63,48 @@ static void abort_run(bal_end_t why)
     g_shared.controller_mode = CTRL_MODE_IDLE;   /* pot_ctrl resyncs on this */
     s_u_hold   = 0.0f;
     s_running  = false;
+    s_braking  = false;
     s_last_end = why;
+}
+
+/* End a run: brake the cart to a stop first when asked and the cart states
+ * are live (cart_brake.h), else coast now (abort_run). While braking the run
+ * stays active, so the dispatch keeps streaming the command and feeding the
+ * ODrive watchdog; the last brake step finishes with abort_run. */
+static void end_run(bal_end_t why, bool brake)
+{
+    if (brake && Odrive_EstimatesFresh()) {
+        CartBrake_Begin(&s_brake);
+        s_braking  = true;
+        s_last_end = why;
+    } else {
+        abort_run(why);
+    }
+}
+
+/* One 1 kHz brake step. */
+static float brake_step(void)
+{
+    bool  done = true;
+    float u    = 0.0f;
+    if (Odrive_EstimatesFresh()) {      /* blind braking is worse than coasting */
+        state_est_t e;
+        StateEst_Get(&e);
+        u = CartBrake_Step(&s_brake, e.x_dot, BAL_U_MAX, &done);
+    }
+    if (done) {
+        abort_run(s_last_end);
+        return 0.0f;
+    }
+    s_u_hold = u;
+    g_shared.motor_command = u;
+    return u;
+}
+
+static float end_and_step(bal_end_t why, bool brake)
+{
+    end_run(why, brake);
+    return s_braking ? brake_step() : 0.0f;
 }
 
 bool BalanceCtrl_ArmOK(void)
@@ -78,6 +123,14 @@ bool BalanceCtrl_ArmOK(void)
     if (e.x < RailLimits_SoftMin() + BAL_ARM_X_MARGIN_REV) return false;
     if (e.x > RailLimits_SoftMax() - BAL_ARM_X_MARGIN_REV) return false;
 
+#if CTRL_USES_JOINTS_23
+    {   /* the triple needs live, zeroed joints 2 + 3 to start */
+        joint_est_t j;
+        JointEst_Get(&j);
+        if (!(j.zeroed && j.valid[0] && j.valid[1])) return false;
+    }
+#endif
+
     return true;
 }
 
@@ -88,12 +141,14 @@ void BalanceCtrl_Start(void)
     s_run_ticks = 0u;
     s_fader_in  = 0.0f;   /* C15: no carried-over deflection on a new run */
     s_last_end  = BAL_END_NONE;
+    s_braking   = false;
     s_running   = true;
 }
 
 float BalanceCtrl_Tick(bool est_tick)
 {
     if (!s_running) return 0.0f;
+    if (s_braking)  return est_tick ? brake_step() : s_u_hold;
     if (!est_tick)  return s_u_hold;   /* hold between estimator updates */
 
     s_run_ticks++;
@@ -103,8 +158,7 @@ float BalanceCtrl_Tick(bool est_tick)
      * is exactly what can no longer be trusted. A frozen theta or x sits
      * inside the envelope forever. */
     if (!AS5047P_AngleFresh(0u)) {
-        abort_run(BAL_END_ENC);
-        return 0.0f;
+        return end_and_step(BAL_END_ENC, CART_BRAKE_ON_ABORT);   /* cart states still live */
     }
     if (!Odrive_EstimatesFresh()) {
         g_shared.m7_fault_flags |= M7_FAULT_ODRIVE_AXIS;
@@ -119,15 +173,23 @@ float BalanceCtrl_Tick(bool est_tick)
         return 0.0f;
     }
 
+#if CTRL_USES_JOINTS_23
+    /* ---- Joints 2 + 3 (radio): either invalid -> controlled stop ----- */
+    {
+        joint_est_t j;
+        JointEst_Get(&j);
+        if (!(j.valid[0] && j.valid[1])) return end_and_step(BAL_END_JOINTS, true);
+    }
+#endif
+
     state_est_t e;
     StateEst_Get(&e);   /* same-ISR snapshot: the masking is a no-op cost */
 
     /* ---- Abort envelope --------------------------------------------- */
-    if (fabsf(e.theta) > BAL_ABORT_THETA_RAD) { abort_run(BAL_END_THETA); return 0.0f; }
-    if (fabsf(e.x_dot) > BAL_ABORT_XDOT)      { abort_run(BAL_END_XDOT);  return 0.0f; }
+    if (fabsf(e.theta) > BAL_ABORT_THETA_RAD) return end_and_step(BAL_END_THETA, CART_BRAKE_ON_ABORT);
+    if (fabsf(e.x_dot) > BAL_ABORT_XDOT)      return end_and_step(BAL_END_XDOT,  CART_BRAKE_ON_ABORT);
     if (e.x < RailLimits_SoftMin() || e.x > RailLimits_SoftMax()) {
-        abort_run(BAL_END_RAIL);
-        return 0.0f;
+        return end_and_step(BAL_END_RAIL, CART_BRAKE_ON_ABORT);
     }
 
 #if BAL_FADER_STEER
@@ -176,6 +238,7 @@ void BalanceCtrl_Stop(void)
 {
     if (s_running) {
         s_running  = false;
+        s_braking  = false;
         s_u_hold   = 0.0f;
         s_last_end = BAL_END_EXTERN;
     }

@@ -13,6 +13,8 @@
 #include "odrive.h"
 #include "as5047p.h"
 #include "rail_limits.h"
+#include "cart_brake.h"
+#include "joint_est.h"
 #include <math.h>
 
 #define G_MPS2          9.80665f
@@ -24,6 +26,8 @@ static uint32_t    s_ticks    = 0u;    /* 1 kHz ticks since Start */
 static float       s_x_mid    = 0.0f;  /* rail centre (rev), captured at Start */
 static float       s_u_hold   = 0.0f;
 static swing_end_t s_last_end = SWING_END_NONE;
+static bool        s_braking  = false;  /* ending with a controlled stop */
+static cart_brake_t s_brake;
 
 static inline float clampf(float v, float lim)
 {
@@ -45,7 +49,48 @@ static void abort_run(swing_end_t why)
     g_shared.controller_mode = CTRL_MODE_IDLE;   /* pot_ctrl resyncs */
     s_u_hold   = 0.0f;
     s_running  = false;
+    s_braking  = false;
     s_last_end = why;
+}
+
+/* End a run: brake the cart to a stop first when asked and the cart states
+ * are live (cart_brake.h), else coast now (abort_run). While braking the run
+ * stays active, so the dispatch keeps streaming the command and feeding the
+ * ODrive watchdog; the last brake step finishes with abort_run. */
+static void end_run(swing_end_t why, bool brake)
+{
+    if (brake && Odrive_EstimatesFresh()) {
+        CartBrake_Begin(&s_brake);
+        s_braking  = true;
+        s_last_end = why;
+    } else {
+        abort_run(why);
+    }
+}
+
+/* One 1 kHz brake step. */
+static float brake_step(void)
+{
+    bool  done = true;
+    float u    = 0.0f;
+    if (Odrive_EstimatesFresh()) {      /* blind braking is worse than coasting */
+        state_est_t e;
+        StateEst_Get(&e);
+        u = CartBrake_Step(&s_brake, e.x_dot, SWING_U_MAX, &done);
+    }
+    if (done) {
+        abort_run(s_last_end);
+        return 0.0f;
+    }
+    s_u_hold = u;
+    g_shared.motor_command = u;
+    return u;
+}
+
+static float end_and_step(swing_end_t why, bool brake)
+{
+    end_run(why, brake);
+    return s_braking ? brake_step() : 0.0f;
 }
 
 bool SwingupCtrl_ArmOK(void)
@@ -65,6 +110,14 @@ bool SwingupCtrl_ArmOK(void)
     if (e.x < RailLimits_SoftMin() + SWING_ARM_X_MARGIN)   return false;
     if (e.x > RailLimits_SoftMax() - SWING_ARM_X_MARGIN)   return false;
 
+#if CTRL_USES_JOINTS_23
+    {   /* the triple needs live, zeroed joints 2 + 3 to start */
+        joint_est_t j;
+        JointEst_Get(&j);
+        if (!(j.zeroed && j.valid[0] && j.valid[1])) return false;
+    }
+#endif
+
     return true;
 }
 
@@ -74,12 +127,14 @@ void SwingupCtrl_Start(void)
     s_ticks    = 0u;
     s_u_hold   = 0.0f;
     s_last_end = SWING_END_NONE;
+    s_braking  = false;
     s_running  = true;
 }
 
 float SwingupCtrl_Tick(bool est_tick)
 {
     if (!s_running) return 0.0f;
+    if (s_braking)  return est_tick ? brake_step() : s_u_hold;
     if (!est_tick)  return s_u_hold;   /* hold between estimator updates */
 
     s_ticks++;
@@ -88,8 +143,7 @@ float SwingupCtrl_Tick(bool est_tick)
      * Before the state envelope: a frozen theta or x sits inside the
      * envelope forever, and a self-disarmed axis still heartbeats. */
     if (!AS5047P_AngleFresh(0u)) {
-        abort_run(SWING_END_ENC);
-        return 0.0f;
+        return end_and_step(SWING_END_ENC, CART_BRAKE_ON_ABORT);   /* cart states still live */
     }
     if (!Odrive_EstimatesFresh()) {
         g_shared.m7_fault_flags |= M7_FAULT_ODRIVE_AXIS;
@@ -104,21 +158,27 @@ float SwingupCtrl_Tick(bool est_tick)
         return 0.0f;
     }
 
+#if CTRL_USES_JOINTS_23
+    /* ---- Joints 2 + 3 (radio): either invalid -> controlled stop ----- */
+    {
+        joint_est_t j;
+        JointEst_Get(&j);
+        if (!(j.valid[0] && j.valid[1])) return end_and_step(SWING_END_JOINTS, true);
+    }
+#endif
+
     state_est_t e;
     StateEst_Get(&e);
 
     /* ---- Abort envelope ---------------------------------------------- */
     if (e.x < RailLimits_SoftMin() || e.x > RailLimits_SoftMax()) {
-        abort_run(SWING_END_RAIL);
-        return 0.0f;
+        return end_and_step(SWING_END_RAIL, CART_BRAKE_ON_ABORT);
     }
     if (fabsf(e.x_dot) > SWING_XDOT_MAX) {
-        abort_run(SWING_END_XDOT);
-        return 0.0f;
+        return end_and_step(SWING_END_XDOT, CART_BRAKE_ON_ABORT);
     }
     if (s_ticks > (SWING_TIMEOUT_MS * (SWING_TICK_HZ / 1000u))) {
-        abort_run(SWING_END_TIMEOUT);
-        return 0.0f;
+        return end_and_step(SWING_END_TIMEOUT, CART_BRAKE_ON_ABORT);
     }
 
     /* ---- Catch: inside the basin -> hand off to the LQR --------------- *
@@ -157,6 +217,7 @@ void SwingupCtrl_Stop(void)
     if (s_running) {
         __disable_irq();
         s_running  = false;
+        s_braking  = false;
         s_u_hold   = 0.0f;
         s_last_end = SWING_END_EXTERN;
         __enable_irq();

@@ -27,6 +27,10 @@
  *                (AS5047P_AngleFresh), encoder-estimate stream stale
  *                (Odrive_EstimatesFresh), and — after ODRIVE_AXIS_SETTLE_MS
  *                of run time — axis_error != 0 or axis not in CLOSED_LOOP.
+ *    JOINTS    — with CTRL_USES_JOINTS_23 (cart_brake.h): arming needs joints
+ *                2 + 3 valid and zeroed, and either going invalid ends the
+ *                run with a controlled cart stop. CART_BRAKE_ON_ABORT makes
+ *                the envelope and encoder aborts brake too. Both ship 0.
  *    CLAMP     — |u| <= BAL_TORQUE_MAX_NM every tick, always.
  *
  *  Contexts: ArmOK/Start from main loop (pot_ctrl); Tick from the TIM7 ISR.
@@ -152,7 +156,8 @@ typedef enum {
     /* Fault aborts (arch review 2026-07-11, batch B) — append-only: */
     BAL_END_ENC,        /* link-1 encoder stale — theta frozen at last-known */
     BAL_END_AXIS,       /* ODrive axis_error set or axis left CLOSED_LOOP */
-    BAL_END_CART        /* encoder-estimate stream stale — x/x_dot frozen */
+    BAL_END_CART,       /* encoder-estimate stream stale — x/x_dot frozen */
+    BAL_END_JOINTS      /* joints 2 + 3 (radio) invalid; CTRL_USES_JOINTS_23 only */
 } bal_end_t;
 bal_end_t BalanceCtrl_LastEnd(void);
 

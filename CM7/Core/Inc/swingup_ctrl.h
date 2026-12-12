@@ -119,7 +119,8 @@ typedef enum {
     /* Fault aborts (arch review 2026-07-11, batch B) — append-only: */
     SWING_END_ENC,       /* link-1 encoder stale — theta frozen at last-known */
     SWING_END_AXIS,      /* ODrive axis_error set or axis left CLOSED_LOOP */
-    SWING_END_CART       /* encoder-estimate stream stale — x/x_dot frozen */
+    SWING_END_CART,      /* encoder-estimate stream stale — x/x_dot frozen */
+    SWING_END_JOINTS     /* joints 2 + 3 (radio) invalid; CTRL_USES_JOINTS_23 only */
 } swing_end_t;
 swing_end_t SwingupCtrl_LastEnd(void);
 
