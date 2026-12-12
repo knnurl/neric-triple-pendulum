@@ -63,6 +63,16 @@ extern "C" {
 #define ENC_READ_NONBLOCKING   0
 #endif
 
+/* Encoders actually on the SPI bus. 1: only link 1's; joints 2 and 3 come
+ * over the radio (joint_est.h, JOINT_EST_RADIO). 3: the old wired design;
+ * set the real CS pins below and JOINT_EST_RADIO 0. The per-encoder arrays
+ * and g_shared.enc_*[] stay sized 3, so no shared or telemetry layout
+ * changes; the unread slots stay 0. Before 2026-12-12 all three were read,
+ * and the placeholder CS pins below made that read link 1 three times. */
+#ifndef AS5047P_NUM_ENC
+#define AS5047P_NUM_ENC        1u
+#endif
+
 /* CS pin mapping — change here if .ioc pins are reassigned.
  * Encoder A (link 1) is wired on PD14 (.ioc label ENC_CS0). Encoders B and C
  * still alias to that pin as placeholders until links 2/3 are wired — set

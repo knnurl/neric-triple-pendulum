@@ -154,7 +154,7 @@ void AS5047P_Init(void)
     g.Mode  = GPIO_MODE_OUTPUT_PP;
     g.Pull  = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         HAL_GPIO_WritePin(s_cs_port[i], s_cs_pin[i], GPIO_PIN_SET);
         g.Pin = s_cs_pin[i];
         HAL_GPIO_Init(s_cs_port[i], &g);
@@ -170,7 +170,7 @@ void AS5047P_Init(void)
      * READ_ANGLE arrives only in the SECOND frame. Two throwaway reads per
      * encoder also clear any EF latched from power-up. */
     uint16_t discard;
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         (void)xfer(i, AS5047P_CMD_READ_ERRFL, &discard);
         (void)xfer(i, AS5047P_CMD_READ_ANGLE, &discard);
     }
@@ -180,7 +180,7 @@ bool AS5047P_ReadAllBlocking(void)
 {
     bool any_data_err = false;
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         /* Bump first; only an accepted angle below zeroes it. A timeout
          * early-return then still counts against this channel's streak. */
         streak_bump(i);
@@ -254,7 +254,7 @@ bool AS5047P_ReadAllBlocking(void)
     }
 
     /* Publish per-channel diagnostics (M7 is the single writer). */
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         g_shared.enc_diaagc[i]     = s_diaagc[i];
         g_shared.enc_err_parity[i] = s_err_parity[i];
         g_shared.enc_err_ef[i]     = s_err_ef[i];
@@ -323,7 +323,7 @@ static void nb_consume(void)
 {
     bool any_data_err = false;
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         uint16_t rx = s_nb_rx[i];
 
         /* Streak semantics match the blocking path: any round that does not
@@ -366,7 +366,7 @@ static void nb_consume(void)
         g_shared.m7_fault_flags &= ~(uint32_t)M7_FAULT_ENC_DATA;
     }
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         g_shared.enc_diaagc[i]     = s_diaagc[i];
         g_shared.enc_err_parity[i] = s_err_parity[i];
         g_shared.enc_err_ef[i]     = s_err_ef[i];
@@ -385,7 +385,7 @@ void AS5047P_TickNonBlocking(void)
          * clear it so the chain callback can't run against reset state and
          * kick a stray frame (arch review F11). */
         HAL_NVIC_ClearPendingIRQ(SPI1_IRQn);
-        for (uint8_t i = 0; i < 3; i++) { cs_high(i); }
+        for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) { cs_high(i); }
         s_nb_busy = 0u;
         s_nb_done = 0u;
         /* The abort may have cut the chain mid-flight: a chip that never
@@ -395,7 +395,7 @@ void AS5047P_TickNonBlocking(void)
          * theta glitch straight into the FD velocity. Discard the next
          * round wholesale; its transmit frames re-sync every chip's
          * one-deep reply pipeline. */
-        for (uint8_t i = 0; i < 3; i++) {
+        for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
             s_nb_pending_meaning[i] = NB_MEAN_UNKNOWN;
         }
         s_nb_stuck_cnt++;
@@ -413,7 +413,7 @@ void AS5047P_TickNonBlocking(void)
     bool diag_due = (++s_nb_diag_tick >= NB_DIAG_POLL_TICKS);
     if (diag_due) { s_nb_diag_tick = 0u; }
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         s_nb_rx_meaning[i] = s_nb_pending_meaning[i];
 
         if (s_nb_errfl_pending[i]) {
@@ -443,7 +443,7 @@ void AS5047P_TickNonBlocking(void)
         /* Nothing was transmitted, but the meaning builder above already
          * rotated pending — the chips' pipelines no longer match it.
          * Discard the next round (same re-sync as the abort path). */
-        for (uint8_t i = 0; i < 3; i++) {
+        for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
             s_nb_pending_meaning[i] = NB_MEAN_UNKNOWN;
         }
         s_nb_stuck_cnt++;
@@ -461,7 +461,7 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
     cs_delay();
 
     uint8_t next = (uint8_t)(s_nb_idx + 1u);
-    if (next < 3u) {
+    if (next < AS5047P_NUM_ENC) {
         s_nb_idx = next;
         cs_low(next);
         cs_delay();
@@ -472,7 +472,7 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
             s_nb_busy = 0u;
             /* Chips from `next` onward never got this round's frame —
              * pipeline desynced; discard the next round (see abort path). */
-            for (uint8_t i = 0; i < 3; i++) {
+            for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
                 s_nb_pending_meaning[i] = NB_MEAN_UNKNOWN;
             }
             s_nb_stuck_cnt++;
@@ -499,12 +499,12 @@ void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 {
     if (hspi->Instance != SPI1) { return; }
-    for (uint8_t i = 0; i < 3; i++) { cs_high(i); }
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) { cs_high(i); }
     s_nb_busy = 0u;
     s_nb_done = 0u;
     /* Unknown how much of the round reached the chips — treat as desynced
      * and discard the next round (see the abort path in TickNonBlocking). */
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < AS5047P_NUM_ENC; i++) {
         s_nb_pending_meaning[i] = NB_MEAN_UNKNOWN;
     }
     s_nb_stuck_cnt++;
