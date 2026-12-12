@@ -72,19 +72,21 @@ ESP-NOW send callback changes signature in ESP-IDF 5.5.
 
 ## Status line (USB serial, once a second)
 
+Measured on the XIAO, 2026-12-12, with no encoders fitted (both read BAD):
+
 ```
-    42s  1000/s  tick 978..1022 us  work max 61 us  send err 0  air avg 96 max 180 us
-        J2  ok   123.45 deg  agc  72  bad 0  weak 0
-        J3  BAD    0.00 deg  agc   0  bad 1000  weak 0  not-settled
+     7s  1002/s  tick 999..1001 us  work max 258 us  send err 0  air avg 272 max 863 us
+        J2  BAD  359.98 deg  agc 255  bad 1002  weak 1002  COF MAGH MAGL FRERR INVCOMM PARERR
+        J3  BAD  359.98 deg  agc 255  bad 1002  weak 1002  COF MAGH MAGL FRERR INVCOMM PARERR
 ```
 
 | Field | Meaning |
 |---|---|
 | `1000/s` | Samples taken in the last second. |
 | `tick` | Shortest and longest time between timer ticks. This is the sampling jitter. |
-| `work max` | Time from the tick to `esp_now_send()` returning. |
+| `work max` | Time from the tick to `esp_now_send()` returning. Measured: about 260 us, mostly inside `esp_now_send()`. That's a quarter of each tick at top priority, which is fine. |
 | `send err` | Times `esp_now_send()` refused a packet, usually because the radio queue was full. |
-| `air` | Time from `esp_now_send()` to the send callback. **It shows whether the 24 Mbit/s rate took effect:** about 100 us means it did; about 1 ms means the packets are going at 1 Mbit/s. [Verify on first flash] |
+| `air` | Time from `esp_now_send()` to the send callback. **It shows whether the 24 Mbit/s rate took effect.** At 1 Mbit/s it can't be under about 1 ms. Measured: 270 us on average, so it took effect. |
 | `agc` | AS5047P gain. Mid-range (about 40 to 200) means a good magnet gap. 255 with `MAGL` means the field is too weak, the link 1 fault from 2026-12-11. |
 | `not-settled` | LF = 0. The offset loop hasn't finished, or no sensor is answering (all zeros). |
 

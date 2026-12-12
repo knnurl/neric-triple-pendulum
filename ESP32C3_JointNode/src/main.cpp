@@ -267,7 +267,10 @@ static void print_status()
 void setup()
 {
     Serial.begin(115200);
-    Serial.setTxTimeoutMs(0);       /* never stall when no USB host listens */
+    /* Keep the core's default 100 ms TX timeout. setTxTimeoutMs(0) left the
+     * native USB serial silent for good when no host was reading at boot
+     * (seen on the XIAO, 2026-12-12). Printing happens only in loop(), the
+     * lowest priority, so a blocked write can never delay sampling. */
     delay(300);
     Serial.println("\n--- Joint node (XIAO ESP32C3): joints 2 and 3 over ESP-NOW ---");
 
@@ -299,9 +302,9 @@ void setup()
 
 void loop()
 {
-    static uint32_t next_ms = 1000;
+    static uint32_t next_ms = millis() + 1000;
     if ((int32_t)(millis() - next_ms) >= 0) {
-        next_ms += 1000;
+        next_ms = millis() + 1000;    /* no catch-up burst after a stall */
         print_status();
     }
     delay(20);
