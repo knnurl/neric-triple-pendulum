@@ -12,6 +12,9 @@
 #include <string.h>
 
 static constexpr uint32_t kNodeSwitchSilenceUs = 1000000;   /* see joint_rx.h */
+static const uint8_t      kNodeMac[6] = JOINT_NODE_MAC;
+static const bool         kNodePinned = (kNodeMac[0] | kNodeMac[1] | kNodeMac[2] |
+                                         kNodeMac[3] | kNodeMac[4] | kNodeMac[5]) != 0;
 /* A packet up to this many samples behind the last one is a late copy and is
  * dropped; further behind means the node restarted and its sequence reset. */
 static constexpr int32_t  kStaleSeqWindow = 8;
@@ -71,9 +74,15 @@ static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data, int le
     int8_t rssi = info->rx_ctrl ? (int8_t)info->rx_ctrl->rssi : 0;
 
     portENTER_CRITICAL(&s_mux);
+    if (kNodePinned && memcmp(info->src_addr, kNodeMac, 6) != 0) {
+        s_v.tot_foreign++;                   /* not our node */
+        portEXIT_CRITICAL(&s_mux);
+        return;
+    }
     bool same_node = s_v.have && memcmp(info->src_addr, s_v.node_mac, 6) == 0;
     if (s_v.have && !same_node && (t - s_last_rx_us) < kNodeSwitchSilenceUs) {
-        portEXIT_CRITICAL(&s_mux);          /* a second node while ours talks */
+        s_v.tot_foreign++;                   /* a second node while ours talks */
+        portEXIT_CRITICAL(&s_mux);
         return;
     }
     if (!same_node) {
@@ -206,11 +215,12 @@ void JointRx_EverySecond(void)
     joint_text(j3, sizeof(j3), &v, 1);
     Serial.printf("jr %6lus  %4lu/s  lost %lu (samples %lu)  gap max %.1f ms  spread %lu us  "
                   "age %lu us  rssi %d  |  %s  |  %s  |  boot: lost %lu (samples %lu)  "
-                  "outages %lu  gap max %.1f ms  node changes %lu  fwd drops %lu\n",
+                  "outages %lu  gap max %.1f ms  node changes %lu  foreign %lu  fwd drops %lu\n",
                   up_s, (unsigned long)v.win_rx, (unsigned long)v.win_lost,
                   (unsigned long)v.win_lost_samples, v.win_gap_max_us / 1000.0f,
                   (unsigned long)v.win_spread_us, (unsigned long)v.win_age_max_us, v.rssi_dbm,
                   j2, j3, (unsigned long)v.tot_lost, (unsigned long)v.tot_lost_samples,
                   (unsigned long)v.tot_outages, v.tot_gap_max_us / 1000.0f,
-                  (unsigned long)v.node_changes, (unsigned long)v.fwd_drops);
+                  (unsigned long)v.node_changes, (unsigned long)v.tot_foreign,
+                  (unsigned long)v.fwd_drops);
 }

@@ -16,6 +16,8 @@ mkdir -p $OUT
 F="-std=c++17 -O2 -Wall -Istubs -D_USE_MATH_DEFINES -D_CRT_SECURE_NO_WARNINGS"
 N="-I$R/ESP32C3_JointNode/include -DSerial=g_node_serial"
 D="-I$R/ESP32_Display_JointRx/include -I$R/ESP32_Display_JointRx/src -DJOINT_FORWARD_TO_STM32=1 -DSerial=g_disp_serial"
+# the simulated node's MAC (sim_platform.cpp kNodeMac), pinned like the real one
+D="$D -DJOINT_NODE_MAC={0x02,0x4A,0x00,0x00,0x00,0x02}"
 set -e
 "$CXX" $F $N -Dsetup=node_setup -Dloop=node_loop -c $R/ESP32C3_JointNode/src/main.cpp -o $OUT/node_main.o
 "$CXX" $F $N -c $R/ESP32C3_JointNode/src/as5047p.cpp -o $OUT/as5047p.o
@@ -35,6 +37,15 @@ $OUT/m4_joint_test.exe
     -I$R/Common/Inc -I$R/CM4/Core/Inc -I$R/CM7/Core/Inc m7_joint_est_test.c \
     $R/CM4/Core/Src/joint_link.c $R/CM7/Core/Src/joint_est.c -o $OUT/m7_joint_est_test.exe
 $OUT/m7_joint_est_test.exe
+# The same with the old Butterworth rate filter, for comparison.
+"$CC" -std=c11 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -DJOINT_LINK_HOST_TEST -DJOINT_EST_HOST_TEST \
+    -DJOINT_EST_KF=0 -I$R/Common/Inc -I$R/CM4/Core/Inc -I$R/CM7/Core/Inc m7_joint_est_test.c \
+    $R/CM4/Core/Src/joint_link.c $R/CM7/Core/Src/joint_est.c -o $OUT/m7_joint_est_butter.exe
+$OUT/m7_joint_est_butter.exe
+# The controlled cart stop (CM7 cart_brake.c) against a cart model.
+"$CC" -std=c11 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -I$R/CM7/Core/Inc m7_cart_brake_test.c \
+    $R/CM7/Core/Src/cart_brake.c -o $OUT/m7_cart_brake_test.exe
+$OUT/m7_cart_brake_test.exe
 set +e
 
 rm -f $OUT/display.json $OUT/stm32.json

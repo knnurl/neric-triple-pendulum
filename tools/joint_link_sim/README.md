@@ -60,6 +60,16 @@ Results on 2026-12-12:
 - **M7 stall:** a skipped stretch of ticks shows up as missed samples.
 - **Zeroing:** after Zero θ, `phi` reads the change from the zeroed pose.
 
+**Rate filter comparison.** The chain test runs twice, with the Kalman filter
+(the default) and with the old Butterworth, so every run prints both.
+
+**Cart brake test.** `m7_cart_brake_test.c` runs `CM7/Core/Src/cart_brake.c`,
+the controlled cart stop, against a 3 kg cart model on both input paths.
+Results on 2026-12-12:
+- **Torque path:** from 12 rev/s (0.86 m/s) it stops in 58 ms and 16 mm.
+- **Accel path:** at 40 rev/s², the same stop takes 318 ms and 124 mm.
+- **Opposing push:** a cart that something keeps pushing hands over at 500 ms.
+
 **What it checks**
 
 The harness compares the display's counters with what the radio actually did:

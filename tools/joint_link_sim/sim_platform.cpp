@@ -613,6 +613,7 @@ int main(int argc, char **argv)
     check("display: samples lost after repeats", unrec, v.tot_lost_samples);
     check("display: outages (gaps >= 10 ms)", gaps, v.tot_outages);
     check("display: node changes (foreign node ignored)", 0, v.node_changes);
+    check("display: foreign packets counted", 200, v.tot_foreign);
     check("display: malformed packets counted", 1, g_bad_total);
     check("display: forward queue drops", 0, v.fwd_drops);
     check("display: joint 2 parity flip injected", 1, g_sensor[0].flips.load());

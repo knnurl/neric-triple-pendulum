@@ -655,7 +655,7 @@ static void build_expert(lv_obj_t *scr)
     }
 
     struct { const char *t; int a; } acts[3] = {
-        { "HOME", ACT_HOME }, { "ZERO \xCE\xB8", ACT_ZERO }, { "CLEAR", ACT_CLEAR },
+        { "HOME", ACT_HOME }, { "ZERO", ACT_ZERO }, { "CLEAR", ACT_CLEAR },   /* no θ in Montserrat */
     };
     int aw = 108, ah = 46, ay = 24 + 3 * (mh + 10) + 8;
     for (int i = 0; i < 3; i++) {

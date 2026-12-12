@@ -8,9 +8,10 @@
  *  writes it to the STM32 UART as ESPLINK_TYPE_JOINTS. LVGL runs on core 1
  *  and only reads snapshots, so the display never holds up the angles.
  *
- *  The receiver locks onto the first node it hears and changes to another
- *  only after the current one has been silent for a second, so a powered
- *  spare node cannot interleave its packets.
+ *  Which node: with JOINT_NODE_MAC set (the default), only that node's
+ *  packets are accepted and others are counted as foreign. Set it to all
+ *  zeros to lock onto the first node heard instead; the receiver then
+ *  changes node only after the current one has been silent for a second.
  */
 #pragma once
 
@@ -30,6 +31,13 @@ extern "C" {
  * ~900 BAD_TYPE a second. Set to 0 if the STM32 runs older firmware. */
 #ifndef JOINT_FORWARD_TO_STM32
 #define JOINT_FORWARD_TO_STM32 1
+#endif
+
+/* The link 2 node, as its boot line prints it ("MAC A8:46:74:DD:EC:08",
+ * the XIAO flashed on 2026-12-12). If you swap in the spare node, put its
+ * MAC here, or all zeros to take the first node heard. */
+#ifndef JOINT_NODE_MAC
+#define JOINT_NODE_MAC { 0xA8, 0x46, 0x74, 0xDD, 0xEC, 0x08 }
 #endif
 
 /* No packet for this long counts as an outage: the same 10 ms after which
@@ -60,6 +68,7 @@ typedef struct {
     uint32_t   tot_outages;       /* gaps of JOINT_RX_OUTAGE_US or more */
     uint32_t   tot_gap_max_us;
     uint32_t   node_changes;      /* restarts of the node, or a new node */
+    uint32_t   tot_foreign;       /* packets from another node, ignored */
     uint32_t   fwd_drops;         /* forward queue full */
 } JointRxView;
 

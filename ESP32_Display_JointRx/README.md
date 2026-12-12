@@ -29,8 +29,11 @@ simulated node, radio and STM32: `tools/joint_link_sim/run.sh`.
 - **Cores.** The radio's receive callback runs in the Wi-Fi task on core 0.
   LVGL and `loop()` run on core 1 and only read snapshots, so a slow redraw
   can't delay a packet.
-- **Node lock.** The receiver locks onto the first node it hears. It switches
-  to another node only after the first has been silent for 1 s.
+- **Node lock.** Only the node in `JOINT_NODE_MAC` (`src/joint_rx.h`, set to
+  the link 2 XIAO, A8:46:74:DD:EC:08) is accepted. Packets from any other node
+  are counted as foreign. Set it to all zeros to take the first node heard
+  instead; the receiver then switches only after that node has been silent
+  for 1 s.
 - **Forwarding to the STM32 is on** (`JOINT_FORWARD_TO_STM32` in
   `src/joint_rx.h`).
   - **Needs M4 firmware with the 0x30 handler**
