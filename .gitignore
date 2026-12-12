@@ -17,6 +17,9 @@ CM7/Release/
 # (see ESP32_Display/FIRST_USE.md) but not part of this project's source.
 ESP32_Display/ESP32-S3-Touch-LCD-4.3-Demo/
 ESP32_Display/.pio/
+ESP32_Display_JointRx/.pio/
+ESP32C3_JointNode/.pio/
+tools/joint_link_sim/build/
 
 # ---- Copyrighted vendor document -----------------------------------------
 ESP32_Display/ESP32-S3-Touch-LCD-4.3 - Waveshare Wiki.pdf
