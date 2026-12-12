@@ -32,8 +32,8 @@ WIN_S      = 30;                            % plot window
 HIST_N     = 600;                           % 30 s at 20 Hz: every 5th telemetry packet (keeps the window responsive)
 MODE = struct('IDLE', 0, 'SWINGUP', 1, 'BALANCE', 2, 'SAFE_STOP', 3, ...
               'POT_POS', 4, 'POT_VEL', 5, 'SYSID', 6);
-MODE_NAME = {'IDLE', 'SWING-UP', 'BALANCING', 'STOPPED', 'JOG · position', 'JOG · velocity', 'IDENTIFYING'};
-RAIL_NAME = {'not homed', 'homed', 'soft clamp', 'END SWITCH', 'LATCHED'};
+MODE_NAME = {'Idle', 'Swing-up', 'Balancing', 'Stopped', 'Jog · position', 'Jog · velocity', 'Identifying'};
+RAIL_NAME = {'not homed', 'homed', 'soft clamp', 'end switch', 'latched'};
 % Firmware gates and clamps (balance_ctrl.h, sysid.h, rail_limits.h)
 ARM_THETA_DEG = 8; ARM_THDOT = 0.6; ARM_XDOT = 0.5; ARM_XMARGIN = 1.0;
 ABORT_THETA_DEG = 15; SOFT_MARGIN = 0.5; U_CLAMP = 0.8;
@@ -45,8 +45,8 @@ T = struct('page', hx('1d1f21'), 'surface', hx('25282b'), 'raised', hx('30343a')
            'sunken', hx('191a1c'), 'line', hx('3b3f45'), 'ink', hx('ecebe7'), ...
            'ink2', hx('b9b8b2'), 'muted', hx('a6a7a1'), 'off', hx('62645f'), ...
            'red', hx('cf3a31'), 'amber', hx('e2a41f'), 'green', hx('44a262'), 'blue', hx('2f6bd1'), ...
-           'red_t', hx('f0625a'), 'blue_t', hx('6a9cf0'));   % *_t: text/glyph versions, >= 4.5:1 on the surface
-F = 'Segoe UI'; MONO = 'Consolas'; FL = 20; FM = 14; FS = 12;   % WCAG-checked colours, three sizes
+           'red_t', hx('f0625a'), 'blue_t', hx('6a9cf0'), 'row', hx('2c3035'));   % *_t: text/glyph versions, >= 4.5:1 on the surface
+F = 'Segoe UI'; MONO = 'Consolas'; FL = 22; FM = 15; FS = 13;   % WCAG-checked colours; nothing below 13 px
 LEVEL = struct('normal', {{char(9679), T.muted}}, 'active', {{char(9679), T.green}}, ...
                'warn', {{char(9650), T.amber}}, 'fault', {{char(9632), T.red_t}}, ...
                'next', {{char(9679), T.blue_t}});
@@ -81,72 +81,74 @@ s = struct('rx_ok', 0, 'rx_bad', 0, 'drop', 0, 'last_seq', 0, 't_last', -inf, ..
            'prev_src', -1);
 
 %% ---- Figure -------------------------------------------------------------
-scr = get(groot, 'ScreenSize');                 % fit small and scaled screens
-fig = uifigure('Name', 'Pendulum panel', 'Position', [8 40 min(1290, scr(3) - 16) min(830, scr(4) - 80)], 'Color', T.page, ...
+% Opens maximised so it always fits the screen's work area, whatever the
+% Windows text scaling. Laid out for 1280 x 720 logical pixels and up.
+fig = uifigure('Name', 'Pendulum panel', 'Color', T.page, 'WindowState', 'maximized', ...
                'WindowKeyPressFcn', @on_key, 'KeyPressFcn', @on_key, 'CloseRequestFcn', @on_close);
-root = uigridlayout(fig, [4 1], 'RowHeight', {'fit', 78, '1x', 116}, 'Padding', [10 8 10 8], ...
+% Windows "Make text bigger" zooms uifigure content but not the window, so
+% the right and bottom would fall off screen. An empty margin of weight k-1
+% leaves exactly the room the zoom takes, at any window size.
+k_txt = text_scale(); kw = ternary(k_txt > 1, sprintf('%.4fx', k_txt - 1), 0);
+outer = uigridlayout(fig, [2 2], 'RowHeight', {'1x', kw}, 'ColumnWidth', {'1x', kw}, 'Padding', 0, ...
+                     'RowSpacing', 0, 'ColumnSpacing', 0, 'BackgroundColor', T.page);
+root = uigridlayout(outer, [4 1], 'RowHeight', {'fit', 52, '1x', 66}, 'Padding', [12 10 12 10], ...
                     'RowSpacing', 8, 'BackgroundColor', T.page);
+root.Layout.Row = 1; root.Layout.Column = 1;
 
-% -- status chips: only things that can be wrong
-chiprow = uigridlayout(root, [1 8], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x', 'fit'}, ...
+% -- status strip: only things that can be wrong
+chiprow = uigridlayout(root, [1 7], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'}, ...
                        'Padding', 0, 'ColumnSpacing', 6, 'BackgroundColor', T.page);
-ch.link = chip(chiprow, 'LINK'); ch.odrv = chip(chiprow, 'ODRIVE'); ch.loop = chip(chiprow, 'M7 LOOP');
-ch.enc = chip(chiprow, 'ENC L1'); ch.rail = chip(chiprow, 'RAIL'); ch.sup = chip(chiprow, 'SUPPLY');
-uilabel(chiprow, 'Text', '');
-ch.rec = chip(chiprow, 'REC');
+ch.link = chip(chiprow, 'Link'); ch.odrv = chip(chiprow, 'ODrive'); ch.loop = chip(chiprow, 'M7 loop');
+ch.enc = chip(chiprow, 'Encoder'); ch.rail = chip(chiprow, 'Rail'); ch.sup = chip(chiprow, 'Supply');
 
-% -- banner: state word + why + the next step
-bpan = uipanel(root, 'BackgroundColor', T.surface, 'BorderType', 'none');
-bg = uigridlayout(bpan, [2 2], 'ColumnWidth', {6, '1x'}, 'RowHeight', {'1.4x', '1x'}, ...
-                  'Padding', [0 8 12 8], 'RowSpacing', 0, 'ColumnSpacing', 12, 'BackgroundColor', T.surface);
-b_stripe = uipanel(bg, 'BackgroundColor', T.muted, 'BorderType', 'none');
-b_stripe.Layout.Row = [1 2]; b_stripe.Layout.Column = 1;
-b_state = lab(bg, 'WAITING', FL + 4, T.ink, 'bold'); b_state.Layout.Row = 1; b_state.Layout.Column = 2;
-b_why = lab(bg, 'No telemetry yet', FM, T.ink2); b_why.Layout.Row = 2; b_why.Layout.Column = 2;
+% -- banner: one line, state word then why and the next step
+bpan = uigridlayout(root, [1 3], 'RowHeight', {'1x'}, 'ColumnWidth', {5, 'fit', '1x'}, ...
+                    'Padding', [0 6 14 6], 'ColumnSpacing', 14, 'BackgroundColor', T.surface);
+b_stripe = uipanel(bpan, 'BackgroundColor', T.muted, 'BorderType', 'none');
+b_state = lab(bpan, 'Waiting', FL + 2, T.ink, 'bold');
+b_why = lab(bpan, 'No telemetry yet', FM, T.ink2, '', true);
 
-body = uigridlayout(root, [1 2], 'ColumnWidth', {'1x', '1.05x'}, 'Padding', 0, 'ColumnSpacing', 8, ...
+body = uigridlayout(root, [1 2], 'ColumnWidth', {'1x', '1x'}, 'Padding', 0, 'ColumnSpacing', 10, ...
                     'BackgroundColor', T.page);
 
 % -- left: the rig, drawn live, and 30 s of history
-left = uigridlayout(body, [2 1], 'RowHeight', {'1x', '1.15x'}, 'Padding', 0, 'RowSpacing', 8, ...
+left = uigridlayout(body, [2 1], 'RowHeight', {'1x', '1.2x'}, 'Padding', 0, 'RowSpacing', 10, ...
                     'BackgroundColor', T.page);
-rigp = section(left, 'RIG  ·  live');
-rg = uigridlayout(rigp, [2 2], 'RowHeight', {'1x', 'fit'}, 'ColumnWidth', {'1.7x', '1x'}, 'Padding', [8 4 8 6], ...
-                  'ColumnSpacing', 10, 'RowSpacing', 6, 'BackgroundColor', T.surface);
-ax = mkcanvas(rg);                                   % rail map: where the cart is between the limits
-axp = mkcanvas(rg); axp.DataAspectRatio = [1 1 1];   % pendulum close-up, its own scale
-vg = uigridlayout(rg, [2 4], 'RowHeight', {'fit', 'fit'}, 'Padding', 0, 'RowSpacing', 0, 'ColumnSpacing', 8, ...
-                  'BackgroundColor', T.surface);
-vg.Layout.Row = 2; vg.Layout.Column = [1 2];
-caps = {'θ1  deg from upright', 'θ̇1  rad/s', 'cart  rev · mm', 'ẋ  rev/s'};
-for kk = 1:4, lab(vg, caps{kk}, FS, T.muted); end
-rv = gobjects(1, 4);
-for kk = 1:4, rv(kk) = lab(vg, '—', FL, T.ink, 'bold'); rv(kk).FontName = MONO; end
+[rg, rig_note] = card(left, 'Rig', [1 2]);
+rg.ColumnWidth = {'1x', 190}; rg.ColumnSpacing = 12;
+ax = mkcanvas(rg); ax.DataAspectRatio = [1 1 1];      % side view, to scale
+vg = uigridlayout(rg, [10 1], 'RowHeight', {'1x', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'}, ...
+                  'Padding', [12 0 0 0], 'RowSpacing', 0, 'BackgroundColor', T.surface);
+caps = {'θ1  deg from upright', 'θ1 rate  rad/s', 'cart  rev from home', 'cart speed  rev/s'};
+rc = gobjects(1, 4); rv = gobjects(1, 4);
+for kk = 1:4
+    rc(kk) = lab(vg, caps{kk}, FS, T.muted); rc(kk).Layout.Row = 2 * kk;
+    rv(kk) = lab(vg, '—', FL + 4, T.ink, 'bold'); rv(kk).FontName = MONO; rv(kk).Layout.Row = 2 * kk + 1;
+end
 draw = struct(); su = struct(); jg = struct(); idg = struct(); bl = struct(); od = struct();
 build_rig();
 
-plotp = section(left, sprintf('LAST %d s', WIN_S));
-pg = uigridlayout(plotp, [3 1], 'Padding', [6 2 8 4], 'RowSpacing', 2, 'BackgroundColor', T.surface);
-[ax_th, ln_th] = mkplot(pg, 'θ1  deg from upright', [-ABORT_THETA_DEG -ARM_THETA_DEG ARM_THETA_DEG ABORT_THETA_DEG], ...
-                        {'', sprintf('arm ±%d°', ARM_THETA_DEG), '', sprintf('abort ±%d°', ABORT_THETA_DEG)});
-[ax_x, ln_x] = mkplot(pg, 'cart  rev', [SOFT_MARGIN P.rail_travel - SOFT_MARGIN], {'', 'soft limits'});
-[ax_u, ln_u] = mkplot(pg, 'u  Nm', [-U_CLAMP U_CLAMP], {'', sprintf('clamp ±%.1f', U_CLAMP)});
+[pg, ~] = card(left, sprintf('Last %d s', WIN_S), [3 1]);
+pg.RowSpacing = 0;
+[ax_th, ln_th] = mkplot(pg, sprintf('θ1  deg   ·  band: arm ±%d   ·  dashes: abort ±%d', ARM_THETA_DEG, ABORT_THETA_DEG), ...
+                        ARM_THETA_DEG, ABORT_THETA_DEG * [-1 1], [-20 20], false);
+[ax_x, ln_x] = mkplot(pg, 'cart  rev   ·  dashes: soft limits', [], [SOFT_MARGIN P.rail_travel - SOFT_MARGIN], ...
+                      [-1 P.rail_travel + 1], false);
+[ax_u, ln_u] = mkplot(pg, sprintf('motor torque  Nm   ·  dashes: clamp ±%.1f', U_CLAMP), [], U_CLAMP * [-1 1], [-1 1], true);
 
 % -- right: workflow tabs
 tg = uitabgroup(body);
-tab_setup = mktab('SETUP'); tab_jog = mktab('JOG'); tab_id = mktab('IDENTIFY');
-tab_bal = mktab('BALANCE'); tab_od = mktab('ODRIVE');
+tab_setup = mktab('Setup'); tab_jog = mktab('Jog'); tab_id = mktab('Identify');
+tab_bal = mktab('Balance'); tab_od = mktab('ODrive');
 build_setup(); build_jog(); build_identify(); build_balance(); build_odrive();
 
 % -- bottom: stop, idle, clear, log
-bot = uigridlayout(root, [1 4], 'ColumnWidth', {250, 120, 140, '1x'}, 'Padding', 0, ...
-                   'ColumnSpacing', 8, 'BackgroundColor', T.page);
-stop_btn = uibutton(bot, 'Text', 'STOP NOW   (Esc)', 'FontSize', FL, 'FontWeight', 'bold', 'FontName', F, ...
+bot = uigridlayout(root, [1 4], 'ColumnWidth', {270, 120, 140, '1x'}, 'Padding', 0, ...
+                   'ColumnSpacing', 10, 'BackgroundColor', T.page);
+stop_btn = uibutton(bot, 'Text', 'STOP   Esc', 'FontSize', FL + 2, 'FontWeight', 'bold', 'FontName', F, ...
          'BackgroundColor', T.red, 'FontColor', [1 1 1], 'ButtonPushedFcn', @(~, ~) stop_now());
-uibutton(bot, 'Text', 'IDLE', 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
-         'FontColor', T.ink, 'ButtonPushedFcn', @(~, ~) send_mode(MODE.IDLE));
-uibutton(bot, 'Text', 'CLEAR ERRORS', 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
-         'FontColor', T.ink, 'ButtonPushedFcn', @(~, ~) send_cmd(4, [], 'CLEAR ERRORS'));
+btn(bot, 'Idle', @(~, ~) send_mode(MODE.IDLE));
+btn(bot, 'Clear errors', @(~, ~) send_cmd(4, [], 'CLEAR ERRORS'));
 logbox = uitextarea(bot, 'Editable', 'off', 'FontName', MONO, 'FontSize', FS, ...
                     'BackgroundColor', T.sunken, 'FontColor', T.ink2, 'Value', {''});
 
@@ -173,213 +175,234 @@ start(tmr);
         setif(c.glyph, 'Text', L{1}); setif(c.glyph, 'FontColor', L{2}); setif(c.val, 'Text', txt);
     end
 
-    function p = section(parent, title)
-        p = uipanel(parent, 'BackgroundColor', T.surface, 'BorderType', 'none', 'Title', title, ...
-                    'ForegroundColor', T.muted, 'FontSize', FS, 'FontWeight', 'bold', 'FontName', F);
+    function [g, note] = card(parent, title, sz)
+        % A surface with a title, a right-aligned note and a content grid.
+        outer = uigridlayout(parent, [2 1], 'RowHeight', {'fit', '1x'}, 'Padding', [12 8 12 10], 'RowSpacing', 4, ...
+                             'BackgroundColor', T.surface);
+        hd = uigridlayout(outer, [1 2], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', '1x'}, 'Padding', 0, ...
+                          'ColumnSpacing', 12, 'BackgroundColor', T.surface);
+        lab(hd, title, FM, T.ink, 'bold');
+        note = lab(hd, '', FS, T.muted); note.HorizontalAlignment = 'right';
+        g = uigridlayout(outer, sz, 'Padding', 0, 'RowSpacing', 6, 'BackgroundColor', T.surface);
+    end
+
+    function h = head(g, title, detail)
+        % Section heading inside a tab: title, then a quiet explanation.
+        h = uigridlayout(g, [1 2], 'RowHeight', {'fit'}, 'ColumnWidth', {'fit', '1x'}, 'Padding', [0 2 0 2], ...
+                         'ColumnSpacing', 10, 'BackgroundColor', T.surface);
+        lab(h, title, FM, T.ink, 'bold');
+        lab(h, detail, FS, T.muted);
     end
 
     function t = mktab(name)
         t = uitab(tg, 'Title', name, 'BackgroundColor', T.surface, 'ForegroundColor', T.ink);
     end
 
-    function [a, ln] = mkplot(parent, ttl, refs, reflabels)
+    function [a, ln] = mkplot(parent, ttl, band, lines, yl, show_x)
+        % Strip chart: the trace in ink, limits as quiet dashes (named in the
+        % title, never on top of the data), the arm band as a faint fill.
         a = uiaxes(parent, 'Color', T.sunken, 'XColor', T.muted, 'YColor', T.muted, 'FontSize', FS, ...
-                   'Box', 'off', 'XLim', [-WIN_S 0], 'GridColor', T.line, 'GridAlpha', 1, 'GridLineStyle', '-', 'YGrid', 'on');
+                   'Box', 'off', 'XLim', [-WIN_S 0], 'YLim', yl, 'TickDir', 'out', 'XTick', -WIN_S:5:0);
         a.Toolbar.Visible = 'off'; disableDefaultInteractivity(a); hold(a, 'on');
-        % Reference lines are named in the title: a label inside the plot sits on the trace once the window fills.
-        names = reflabels(~cellfun(@isempty, reflabels));
-        a.Title.String = sprintf('%s     - -  %s', ttl, strjoin(names, ' · ')); a.Title.Color = T.muted; a.Title.FontSize = FS; a.Title.FontWeight = 'normal';
+        a.Title.String = ttl; a.Title.Color = T.ink2; a.Title.FontSize = FS; a.Title.FontWeight = 'normal';
         a.TitleHorizontalAlignment = 'left';
-        add_refs(a, refs);
+        if ~show_x, a.XTickLabel = {}; else, a.XLabel.String = 'seconds ago'; a.XLabel.Color = T.muted; end
+        if ~isempty(band)
+            patch(a, [-WIN_S 0 0 -WIN_S], [-band -band band band], T.green, 'FaceAlpha', 0.16, 'EdgeColor', 'none');
+        end
+        if yl(1) < 0 && yl(2) > 0, yline(a, 0, '-', 'Color', T.line, 'LineWidth', 1); end
+        add_refs(a, lines);
         ln = plot(a, nan, nan, 'Color', T.ink, 'LineWidth', 2);
     end
 
     function add_refs(a, refs)
-        delete(findobj(a, 'Type', 'ConstantLine'));
+        delete(findobj(a, 'Tag', 'ref'));
         for k = 1:numel(refs)
-            yline(a, refs(k), '--', 'Color', T.ink2, 'LineWidth', 1.5, 'Alpha', 0.7);
+            yline(a, refs(k), '--', 'Color', T.muted, 'LineWidth', 1, 'Alpha', 0.9, 'Tag', 'ref');
         end
+        a.YTick = refs;   % label the limits only: three labels collide on a short plot
     end
 
     function a = mkcanvas(parent)
-        a = uiaxes(parent, 'Color', T.sunken, 'XColor', 'none', 'YColor', 'none', 'Box', 'off');
+        a = uiaxes(parent, 'Color', T.surface, 'XColor', 'none', 'YColor', 'none', 'Box', 'off');
         a.Toolbar.Visible = 'off'; disableDefaultInteractivity(a); hold(a, 'on');
     end
 
     function build_rig()
-        % Rail map in rail rev: end switches (red), soft limits (amber), the
-        % balance arm zone (green band), the cart and its velocity arrow.
-        cla(ax); hold(ax, 'on'); Lr = P.rail_travel;
-        ax.XLim = [-0.8, Lr + 0.8]; ax.YLim = [-1.7, 1.9];
-        lo = SOFT_MARGIN + ARM_XMARGIN; hi = Lr - SOFT_MARGIN - ARM_XMARGIN;
-        patch(ax, [lo hi hi lo], [-0.45 -0.45 0.45 0.45], T.green, 'FaceAlpha', 0.12, 'EdgeColor', 'none');
-        plot(ax, [0 Lr], [0 0], '-', 'Color', T.line, 'LineWidth', 6);
-        plot(ax, [0 0 nan Lr Lr], [-0.75 0.75 nan -0.75 0.75], '-', 'Color', T.red, 'LineWidth', 2);
-        plot(ax, [SOFT_MARGIN SOFT_MARGIN nan Lr - SOFT_MARGIN Lr - SOFT_MARGIN], [-0.5 0.5 nan -0.5 0.5], ...
-             '-', 'Color', T.amber, 'LineWidth', 1.5);
-        text(ax, 0, -0.95, 'home', 'Color', T.muted, 'FontSize', FS, 'VerticalAlignment', 'top', 'HorizontalAlignment', 'center');
-        text(ax, Lr, -0.95, 'far', 'Color', T.muted, 'FontSize', FS, 'VerticalAlignment', 'top', 'HorizontalAlignment', 'center');
-        text(ax, (lo + hi) / 2, -0.95, 'balance arm zone', 'Color', T.green, 'FontSize', FS, ...
-             'VerticalAlignment', 'top', 'HorizontalAlignment', 'center');
-        draw.cart = rectangle(ax, 'Position', [0 -0.35 0.7 0.7], 'Curvature', 0.25, 'FaceColor', T.raised, ...
-                              'EdgeColor', T.ink, 'LineWidth', 1.2);
-        draw.vel = plot(ax, [0 0], [1.25 1.25], '-', 'Color', T.blue, 'LineWidth', 3);
-        draw.velhead = plot(ax, 0, 1.25, '>', 'MarkerSize', 7, 'MarkerFaceColor', T.blue, 'MarkerEdgeColor', 'none');
-        draw.unhomed = text(ax, Lr / 2, 1.05, {'not homed', 'cart position on the rail unknown'}, 'Color', T.amber, ...
-                            'FontSize', FM, 'HorizontalAlignment', 'center', 'Visible', 'off');
-        % Pendulum close-up: upright reference, arm (green) and abort (red) rays, the θ arc.
-        cla(axp); hold(axp, 'on');
-        R = P.links_wired * P.link_len * 1.15; axp.XLim = [-R R]; axp.YLim = [-R R];
-        q = linspace(0, 2 * pi, 120); plot(axp, R / 1.15 * sin(q), R / 1.15 * cos(q), ':', 'Color', T.line);
-        plot(axp, [0 0], [0 R], ':', 'Color', T.ink2);
-        for d = [ARM_THETA_DEG -ARM_THETA_DEG], plot(axp, [0 R * sind(d)], [0 R * cosd(d)], '-', 'Color', [T.green 0.6]); end
-        for d = [ABORT_THETA_DEG -ABORT_THETA_DEG], plot(axp, [0 R * sind(d)], [0 R * cosd(d)], '--', 'Color', [T.red 0.6]); end
-        draw.arc = plot(axp, nan, nan, '-', 'Color', T.blue, 'LineWidth', 2);
-        cols = {T.ink, T.ink2, T.muted};
+        % Side view along the rail, in metres: end switches (red), soft
+        % limits (amber), the balance arm zone (green band), the cart, and
+        % link 1 on its pivot with the upright reference, arm wedge and
+        % abort lines riding on the cart. True scale, except that a chain
+        % longer than 0.35 of the rail (three links) is shortened to fit.
+        cla(ax); hold(ax, 'on');
+        m = P.pulley_circ; Lm = P.rail_travel * m; u = Lm / 100;
+        R = min(P.links_wired * P.link_len, 0.35 * Lm);
+        draw.Lm = Lm; draw.u = u; draw.R = R; draw.m = m;
+        ax.XLim = [-16 * u, Lm + 16 * u]; ax.YLim = [-R - 3 * u, R + 3 * u];
+        lo = (SOFT_MARGIN + ARM_XMARGIN) * m; hi = (P.rail_travel - SOFT_MARGIN - ARM_XMARGIN) * m;
+        patch(ax, [lo hi hi lo], [-1.4 -1.4 1.4 1.4] * u, T.green, 'FaceAlpha', 0.30, 'EdgeColor', 'none');
+        plot(ax, [0 Lm], [0 0], '-', 'Color', T.line, 'LineWidth', 4);
+        plot(ax, [0 0 nan Lm Lm], [-4 4 nan -4 4] * u, '-', 'Color', T.red, 'LineWidth', 3);
+        sm = SOFT_MARGIN * m;
+        plot(ax, [sm sm nan Lm - sm Lm - sm], [-3 3 nan -3 3] * u, '-', 'Color', T.amber, 'LineWidth', 2);
+        text(ax, -2 * u, 0, 'home', 'Color', T.ink2, 'FontSize', FS, 'HorizontalAlignment', 'right');
+        text(ax, Lm + 2 * u, 0, 'far', 'Color', T.ink2, 'FontSize', FS, 'HorizontalAlignment', 'left');
+        % Riding on the cart (x shifted each refresh)
+        q = linspace(-ARM_THETA_DEG, ARM_THETA_DEG, 24);
+        draw.wedge_x = [0, R * sind(q)]; draw.wedge_y = [0, R * cosd(q)];
+        draw.wedge = patch(ax, draw.wedge_x, draw.wedge_y, T.green, 'FaceAlpha', 0.16, 'EdgeColor', 'none');
+        A = ABORT_THETA_DEG;
+        draw.abort_x = [R * sind(-A), 0, R * sind(A)]; draw.abort_y = [R * cosd(-A), 0, R * cosd(A)];
+        draw.abort = plot(ax, draw.abort_x, draw.abort_y, '--', 'Color', T.red_t, 'LineWidth', 1);
+        draw.up = plot(ax, [0 0], [0 1.05 * R], ':', 'Color', T.muted, 'LineWidth', 1);
+        draw.cart = rectangle(ax, 'Position', [-5 -2.5 10 5] * u, 'Curvature', 0.3, 'FaceColor', T.raised, ...
+                              'EdgeColor', T.ink2, 'LineWidth', 1.2);
+        w = [5 4 3];
         for k = 1:3
-            draw.link(k) = plot(axp, [0 0], [0 0], '-', 'Color', cols{k}, 'LineWidth', 5 - k); %#ok<AGROW>
+            draw.link(k) = plot(ax, [0 0], [0 0], '-', 'Color', T.ink, 'LineWidth', w(k));
         end
-        draw.tip = plot(axp, 0, 0, 'o', 'MarkerSize', 7, 'MarkerFaceColor', T.ink, 'MarkerEdgeColor', 'none');
-        plot(axp, 0, 0, 'o', 'MarkerSize', 8, 'MarkerFaceColor', T.raised, 'MarkerEdgeColor', T.ink2);
-        draw.pendtxt = text(axp, 0, -0.93 * R, '', 'Color', T.amber, 'FontSize', FS, 'HorizontalAlignment', 'center');
+        draw.tip = plot(ax, 0, 0, 'o', 'MarkerSize', 8, 'MarkerFaceColor', T.ink, 'MarkerEdgeColor', 'none');
+        draw.pivot = plot(ax, 0, 0, 'o', 'MarkerSize', 7, 'MarkerFaceColor', T.surface, 'MarkerEdgeColor', T.ink2, 'LineWidth', 1.5);
     end
 
     function build_setup()
-        g = uigridlayout(tab_setup, [9 3], 'RowHeight', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'}, ...
-                         'ColumnWidth', {'1x', 130, 130}, 'Padding', [12 10 12 10], 'RowSpacing', 4, ...
-                         'BackgroundColor', T.surface);
-        h = lab(g, 'BRING-UP  ·  in order; the next step is blue', FS, T.muted, 'bold'); h.Layout.Column = [1 3];
+        g = uigridlayout(tab_setup, [5 1], 'RowHeight', {'fit', 'fit', 'fit', 'fit', '1x'}, 'Padding', [16 12 16 16], ...
+                         'RowSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
+        head(g, 'Bring-up', 'in order; the next step is blue');
+        sg = uigridlayout(g, [6 1], 'RowHeight', repmat({58}, 1, 6), 'Padding', 0, 'RowSpacing', 4, ...
+                          'BackgroundColor', T.surface);
         names = {'Telemetry link', 'ODrive on CAN', 'Link 1 encoder', 'Rail homed', 'Upright zero', 'θ sign'};
+        acts = {{}, {}, {}, {'Home rail', @(~, ~) do_home()}, {'Zero θ here', @(~, ~) do_zero()}, ...
+                {'Flip sign', @(~, ~) do_flip()}};
+        b = gobjects(1, 6);
         for k = 1:6
-            r = uigridlayout(g, [2 2], 'ColumnWidth', {16, '1x'}, 'RowHeight', {'fit', 'fit'}, 'Padding', [0 3 0 3], ...
-                             'RowSpacing', 0, 'ColumnSpacing', 4, 'BackgroundColor', T.surface);
-            r.Layout.Row = k + 1; r.Layout.Column = 1;
-            su.glyph(k) = lab(r, char(9679), FM, T.muted); su.glyph(k).Layout.Row = [1 2]; su.glyph(k).Layout.Column = 1;
-            t1 = lab(r, names{k}, FM, T.ink, 'bold'); t1.Layout.Row = 1; t1.Layout.Column = 2;
-            su.hint(k) = lab(r, '', FS, T.muted); su.hint(k).Layout.Row = 2; su.hint(k).Layout.Column = 2;
+            % One box per step: status, what and why, and its button, read as a unit.
+            r = uigridlayout(sg, [1 3], 'RowHeight', {'1x'}, 'ColumnWidth', {18, '1x', 150}, 'Padding', [12 6 10 6], ...
+                             'ColumnSpacing', 10, 'BackgroundColor', T.row);
+            su.glyph(k) = lab(r, char(9679), FM, T.muted);
+            t = uigridlayout(r, [4 1], 'RowHeight', {'1x', 'fit', 'fit', '1x'}, 'Padding', 0, 'RowSpacing', 0, ...
+                             'BackgroundColor', T.row);
+            n = lab(t, names{k}, FM, T.ink, 'bold'); n.Layout.Row = 2;
+            su.hint(k) = lab(t, '', FS, T.ink2); su.hint(k).Layout.Row = 3;
+            if ~isempty(acts{k}), b(k) = btn(r, acts{k}{1}, acts{k}{2}); end
         end
-        su.home = btn(g, 'HOME', @(~, ~) do_home()); su.home.Layout.Row = 5; su.home.Layout.Column = 2;
-        su.zero = btn(g, 'ZERO θ', @(~, ~) do_zero()); su.zero.Layout.Row = 6; su.zero.Layout.Column = 2;
-        su.flip = btn(g, 'FLIP SIGN', @(~, ~) do_flip()); su.flip.Layout.Row = 7; su.flip.Layout.Column = 2;
-        h = lab(g, 'RIG CONSTANTS  ·  kept across launches; rail travel must match rail_limits.h', FS, T.muted, 'bold');
-        h.Layout.Row = 8; h.Layout.Column = [1 3];
-        cg = uigridlayout(g, [4 3], 'ColumnWidth', {'1x', 110, '1.4x'}, 'RowHeight', {'fit', 'fit', 'fit', 'fit'}, ...
-                          'Padding', 0, 'RowSpacing', 4, 'BackgroundColor', T.surface);
-        cg.Layout.Row = 9; cg.Layout.Column = [1 3];
-        su.k_travel = numrow(cg, 1, 'rail travel', P.rail_travel, 'rev  home switch to far end', [2 40]);
-        su.k_circ = numrow(cg, 2, 'pulley_circ', P.pulley_circ, 'm per motor rev  (36T: 0.072)', [0.01 0.2]);
-        su.k_links = numrow(cg, 3, 'links wired', P.links_wired, 'encoders fitted (1 or 3)', [1 3]);
-        su.k_len = numrow(cg, 4, 'link length', P.link_len, 'm, pivot to pivot', [0.05 1]);
+        su.home = b(4); su.zero = b(5); su.flip = b(6);
+        head(g, 'Rig constants', 'kept across launches; rail travel must match rail_limits.h');
+        cg = uigridlayout(g, [4 3], 'ColumnWidth', {150, 100, '1x'}, 'RowHeight', repmat({32}, 1, 4), ...
+                          'Padding', 0, 'RowSpacing', 6, 'ColumnSpacing', 10, 'BackgroundColor', T.surface);
+        su.k_travel = numrow(cg, 1, 'Rail travel', P.rail_travel, 'motor rev, home switch to far end', [2 40]);
+        su.k_circ = numrow(cg, 2, 'Pulley circumference', P.pulley_circ, 'm per motor rev (36T: 0.072)', [0.01 0.2]);
+        su.k_links = numrow(cg, 3, 'Links wired', P.links_wired, 'encoders fitted, 1 or 3', [1 3]);
+        su.k_len = numrow(cg, 4, 'Link length', P.link_len, 'm, pivot to pivot', [0.05 1]);
         for f = {'k_travel', 'k_circ', 'k_links', 'k_len'}
             su.(f{1}).ValueChangedFcn = @(~, ~) constants_changed();
         end
     end
 
     function build_jog()
-        g = uigridlayout(tab_jog, [8 4], 'RowHeight', {'fit', 'fit', 'fit', 40, 'fit', 'fit', 40, '1x'}, ...
-                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [12 10 12 10], ...
-                         'RowSpacing', 6, 'BackgroundColor', T.surface);
-        h = lab(g, 'WHO DRIVES THE SETPOINT', FS, T.muted, 'bold'); h.Layout.Column = [1 4];
+        g = uigridlayout(tab_jog, [12 4], 'RowHeight', {'fit', 44, 14, 'fit', 56, 44, 14, 'fit', 56, 14, 'fit', '1x'}, ...
+                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [16 12 16 16], ...
+                         'RowSpacing', 6, 'ColumnSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
+        h = head(g, 'Who drives the setpoint', 'the panel only moves the cart in REMOTE'); h.Layout.Column = [1 4];
         jg.src = uiswitch(g, 'Items', {'POT', 'REMOTE'}, 'FontColor', T.ink, 'FontSize', FM, ...
                           'ValueChangedFcn', @(sw, ~) set_src(sw.Value));
         jg.src.Layout.Row = 2; jg.src.Layout.Column = [1 2];
-        jg.src_hint = lab(g, 'The panel only moves the cart in REMOTE.', FS, T.muted); jg.src_hint.Layout.Row = 2; jg.src_hint.Layout.Column = [3 4];
-        h = lab(g, 'POSITION  ·  rail rev, needs a homed rail', FS, T.muted, 'bold'); h.Layout.Row = 3; h.Layout.Column = [1 4];
+        h = head(g, 'Position', 'motor rev from home; needs a homed rail'); h.Layout.Row = 4; h.Layout.Column = [1 4];
         jg.pos = uislider(g, 'Limits', [0 P.rail_travel], 'MajorTicks', 0:2:P.rail_travel, 'MinorTicks', [], ...
-                          'FontColor', T.muted, 'FontSize', FS, ...
+                          'FontColor', T.ink2, 'FontSize', FS, ...
                           'ValueChangedFcn', @(sl, ~) jog_pos(sl.Value));
-        jg.pos.Layout.Row = 4; jg.pos.Layout.Column = [1 4];
-        jg.go_home = btn(g, 'home end', @(~, ~) jog_pos(SOFT_MARGIN)); jg.go_home.Layout.Row = 5; jg.go_home.Layout.Column = 1;
-        jg.go_mid = btn(g, 'centre', @(~, ~) jog_pos(P.rail_travel / 2)); jg.go_mid.Layout.Row = 5; jg.go_mid.Layout.Column = 2;
-        jg.go_far = btn(g, 'far end', @(~, ~) jog_pos(P.rail_travel - SOFT_MARGIN)); jg.go_far.Layout.Row = 5; jg.go_far.Layout.Column = 3;
-        h = lab(g, 'VELOCITY  ·  rev/s, released = 0', FS, T.muted, 'bold'); h.Layout.Row = 6; h.Layout.Column = [1 4];
-        jg.vel = uislider(g, 'Limits', [-3 3], 'MajorTicks', -3:3, 'MinorTicks', -3:0.5:3, 'FontColor', T.muted, 'FontSize', FS, ...
+        jg.pos.Layout.Row = 5; jg.pos.Layout.Column = [1 4];
+        jg.go_home = btn(g, 'Home end', @(~, ~) jog_pos(SOFT_MARGIN)); jg.go_home.Layout.Row = 6; jg.go_home.Layout.Column = 1;
+        jg.go_mid = btn(g, 'Centre', @(~, ~) jog_pos(P.rail_travel / 2)); jg.go_mid.Layout.Row = 6; jg.go_mid.Layout.Column = 2;
+        jg.go_far = btn(g, 'Far end', @(~, ~) jog_pos(P.rail_travel - SOFT_MARGIN)); jg.go_far.Layout.Row = 6; jg.go_far.Layout.Column = 3;
+        h = head(g, 'Velocity', 'motor rev/s; key 0 sets zero'); h.Layout.Row = 8; h.Layout.Column = [1 4];
+        jg.vel = uislider(g, 'Limits', [-3 3], 'MajorTicks', -3:3, 'MinorTicks', -3:0.5:3, 'FontColor', T.ink2, 'FontSize', FS, ...
                           'ValueChangedFcn', @(sl, ~) jog_vel(sl.Value));
-        jg.vel.Layout.Row = 7; jg.vel.Layout.Column = [1 3];
-        jg.vel0 = btn(g, 'stop  (0)', @(~, ~) jog_vel(0)); jg.vel0.Layout.Row = 7; jg.vel0.Layout.Column = 4;
-        jg.note = lab(g, '', FS, T.muted, '', true); jg.note.Layout.Row = 8; jg.note.Layout.Column = [1 4];
-        jg.note.VerticalAlignment = 'top';
+        jg.vel.Layout.Row = 9; jg.vel.Layout.Column = [1 3];
+        jg.vel0 = btn(g, 'Zero  (0)', @(~, ~) jog_vel(0)); jg.vel0.Layout.Row = 9; jg.vel0.Layout.Column = 4;
+        jg.note = lab(g, '', FM, T.ink2, '', true); jg.note.Layout.Row = 11; jg.note.Layout.Column = [1 4];
     end
 
     function build_identify()
-        g = uigridlayout(tab_id, [9 4], 'RowHeight', {'fit', 'fit', 'fit', 'fit', 'fit', 44, 'fit', 'fit', '1x'}, ...
-                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [12 10 12 10], ...
-                         'RowSpacing', 6, 'BackgroundColor', T.surface);
-        h = lab(g, sprintf('RUN  ·  firmware clamps amp ≤ %.1f Nm, dur ≤ %d s', SYSID_AMP_MAX, SYSID_DUR_MAX), FS, T.muted, 'bold');
+        g = uigridlayout(tab_id, [8 4], 'RowHeight', {'fit', 'fit', 34, 34, 'fit', 44, 'fit', '1x'}, ...
+                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [16 12 16 16], ...
+                         'RowSpacing', 8, 'ColumnSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
+        h = head(g, 'Run', sprintf('firmware clamps amp ≤ %.1f Nm and duration ≤ %d s', SYSID_AMP_MAX, SYSID_DUR_MAX));
         h.Layout.Column = [1 4];
         idg.type = uidropdown(g, 'Items', ID_TYPES, 'Value', P.id.type, 'FontSize', FM, ...
                               'BackgroundColor', T.raised, 'FontColor', T.ink, 'ValueChangedFcn', @(~, ~) id_type_changed());
         idg.type.Layout.Row = 2; idg.type.Layout.Column = 1;
-        idg.what = lab(g, '', FS, T.muted, '', true); idg.what.Layout.Row = 2; idg.what.Layout.Column = [2 4];
+        idg.what = lab(g, '', FS, T.ink2, '', true); idg.what.Layout.Row = 2; idg.what.Layout.Column = [2 4];
         pr = {'amp', 'Nm'; 'dur', 's'; 'f0', 'Hz'; 'f1', 'Hz'};
+        nm = struct('amp', 'Amplitude', 'dur', 'Duration', 'f0', 'Start freq', 'f1', 'End freq');
         for k = 1:4
-            r = uigridlayout(g, [1 2], 'ColumnWidth', {56, '1x'}, 'Padding', 0, 'BackgroundColor', T.surface);
+            r = uigridlayout(g, [1 2], 'ColumnWidth', {130, 90}, 'Padding', 0, 'ColumnSpacing', 8, 'BackgroundColor', T.surface);
             r.Layout.Row = 3 + (k > 2); r.Layout.Column = 1 + 2 * mod(k - 1, 2) + [0 1];
-            lab(r, [pr{k, 1} ' ' pr{k, 2}], FS, T.muted);
+            lab(r, sprintf('%s, %s', nm.(pr{k, 1}), pr{k, 2}), FM, T.ink2);
             idg.(pr{k, 1}) = uieditfield(r, 'numeric', 'Value', P.id.(pr{k, 1}), 'FontSize', FM, ...
                                          'BackgroundColor', T.sunken, 'FontColor', T.ink);
         end
         idg.amp.Limits = [0 SYSID_AMP_MAX]; idg.dur.Limits = [0.5 SYSID_DUR_MAX];
         idg.f0.Limits = [0.05 50]; idg.f1.Limits = [0.05 50];
-        idg.gate = lab(g, '', FS, T.amber, '', true); idg.gate.Layout.Row = 5; idg.gate.Layout.Column = [1 4];
-        idg.run = btn(g, 'RUN + CAPTURE', @(~, ~) id_run()); idg.run.Layout.Row = 6; idg.run.Layout.Column = [1 2];
+        idg.gate = lab(g, '', FM, T.amber, '', true); idg.gate.Layout.Row = 5; idg.gate.Layout.Column = [1 4];
+        idg.run = btn(g, 'Run and capture', @(~, ~) id_run()); idg.run.Layout.Row = 6; idg.run.Layout.Column = [1 2];
         idg.run.FontWeight = 'bold';
-        idg.abort = btn(g, 'ABORT', @(~, ~) id_abort()); idg.abort.Layout.Row = 6; idg.abort.Layout.Column = 3;
-        idg.prog = lab(g, '', FM, T.ink2); idg.prog.Layout.Row = 7; idg.prog.Layout.Column = [1 4];
+        idg.abort = btn(g, 'Abort', @(~, ~) id_abort()); idg.abort.Layout.Row = 6; idg.abort.Layout.Column = 3;
+        idg.prog = lab(g, '', FM, T.ink2); idg.prog.Layout.Row = 6; idg.prog.Layout.Column = 4;
         idg.prog.FontName = MONO;
-        h = lab(g, 'CAPTURES  ·  plan: free swing x3, step, chirp; one PRBS held out for validation', FS, T.muted, 'bold');
-        h.Layout.Row = 8; h.Layout.Column = [1 4];
+        h = head(g, 'Captures', 'plan: free swing x3, step, chirp; keep one PRBS for validation');
+        h.Layout.Row = 7; h.Layout.Column = [1 4];
         idg.files = uitable(g, 'ColumnName', {'file', 'type', 'samples', 'drops'}, 'RowName', {}, ...
-                            'ColumnWidth', {'1x', 60, 70, 50}, 'FontSize', FS, 'BackgroundColor', T.sunken, ...
+                            'ColumnWidth', {'1x', 70, 80, 60}, 'FontSize', FS, 'BackgroundColor', T.sunken, ...
                             'ForegroundColor', T.ink2);
-        idg.files.Layout.Row = 9; idg.files.Layout.Column = [1 4];
+        idg.files.Layout.Row = 8; idg.files.Layout.Column = [1 4];
         id_type_changed(); refresh_files();
     end
 
     function build_balance()
-        g = uigridlayout(tab_bal, [10 4], 'RowHeight', {'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 44, '1x'}, ...
-                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [12 10 12 10], ...
-                         'RowSpacing', 3, 'BackgroundColor', T.surface);
-        h = lab(g, 'ARM GATES  ·  the firmware refuses BALANCE until every line is green', FS, T.muted, 'bold');
+        g = uigridlayout(tab_bal, [7 4], 'RowHeight', {'fit', 'fit', 44, 'fit', 'fit', 'fit', '1x'}, ...
+                         'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [16 12 16 16], ...
+                         'RowSpacing', 8, 'ColumnSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
+        h = head(g, 'Arm gates', 'the firmware refuses Balance until every line is green');
         h.Layout.Column = [1 4];
-        gl = {'rail homed', 'upright zeroed', 'ODrive on CAN, no faults', ...
-              sprintf('|θ| < %d deg', ARM_THETA_DEG), sprintf('|θ̇| < %.1f rad/s', ARM_THDOT), ...
-              sprintf('|ẋ| < %.1f rev/s', ARM_XDOT), sprintf('≥ %.1f rev inside the soft limits', ARM_XMARGIN)};
-        for k = 1:7
-            r = uigridlayout(g, [1 3], 'RowHeight', {'fit'}, 'ColumnWidth', {16, '1x', 150}, 'Padding', [0 2 0 2], 'BackgroundColor', T.surface);
-            r.Layout.Row = k + 1; r.Layout.Column = [1 4];
-            bl.glyph(k) = lab(r, char(9679), FM, T.muted);
-            lab(r, gl{k}, FM, T.ink2);
-            bl.val(k) = lab(r, '', FM, T.ink, 'bold'); bl.val(k).FontName = MONO; bl.val(k).HorizontalAlignment = 'right';
+        gl = {'Rail homed', 'Upright zeroed', 'ODrive on CAN, no faults', ...
+              sprintf('θ1 within ±%d deg of upright', ARM_THETA_DEG), sprintf('θ1 rate within ±%.1f rad/s', ARM_THDOT), ...
+              sprintf('cart speed within ±%.1f rev/s', ARM_XDOT), sprintf('≥ %.1f rev inside the soft limits', ARM_XMARGIN), ...
+              'Axis idle: press Idle after jogging'};
+        gg = uigridlayout(g, [8 3], 'RowHeight', repmat({30}, 1, 8), 'ColumnWidth', {20, '1x', 180}, ...
+                          'Padding', 0, 'RowSpacing', 2, 'ColumnSpacing', 10, 'BackgroundColor', T.surface);
+        gg.Layout.Row = 2; gg.Layout.Column = [1 4];
+        for k = 1:8
+            bl.glyph(k) = lab(gg, char(9679), FM, T.muted);
+            lab(gg, gl{k}, FM, T.ink2);
+            bl.val(k) = lab(gg, '', FM, T.ink, 'bold'); bl.val(k).FontName = MONO; bl.val(k).HorizontalAlignment = 'right';
         end
-        bl.bal = btn(g, 'BALANCE', @(~, ~) send_mode(MODE.BALANCE)); bl.bal.Layout.Row = 9; bl.bal.Layout.Column = [1 2];
+        bl.bal = btn(g, 'Balance', @(~, ~) send_mode(MODE.BALANCE)); bl.bal.Layout.Row = 3; bl.bal.Layout.Column = [1 2];
         bl.bal.FontWeight = 'bold';
-        bl.swing = btn(g, 'SWING-UP', @(~, ~) send_mode(MODE.SWINGUP)); bl.swing.Layout.Row = 9; bl.swing.Layout.Column = 3;
-        bl.rec = uibutton(g, 'state', 'Text', 'REC run', 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
+        bl.swing = btn(g, 'Swing-up', @(~, ~) send_mode(MODE.SWINGUP)); bl.swing.Layout.Row = 3; bl.swing.Layout.Column = 3;
+        bl.rec = uibutton(g, 'state', 'Text', 'Record run', 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
                           'FontColor', T.ink, 'ValueChangedFcn', @(b, ~) rec_toggle(b.Value));
-        bl.rec.Layout.Row = 9; bl.rec.Layout.Column = 4;
-        kg = uigridlayout(g, [3 6], 'RowHeight', {'fit', 32, 'fit'}, 'ColumnWidth', {70, 80, 50, 50, '1x', 10}, ...
-                          'Padding', [0 6 0 0], 'RowSpacing', 4, 'BackgroundColor', T.surface);
-        kg.Layout.Row = 10; kg.Layout.Column = [1 4];
-        h = lab(kg, 'GAIN NUDGES  ·  added to the compiled K; the firmware sums them, reset on reboot', FS, T.muted, 'bold');
-        h.Layout.Column = [1 6];
-        bl.kidx = uidropdown(kg, 'Items', {'K0 x', 'K1 ẋ', 'K2 θ', 'K3 θ̇', 'K4', 'K5'}, 'ItemsData', 0:5, ...
+        bl.rec.Layout.Row = 3; bl.rec.Layout.Column = 4;
+        h = head(g, 'Gain nudges', 'added to the compiled K by the firmware; reset on reboot');
+        h.Layout.Row = 4; h.Layout.Column = [1 4];
+        kg = uigridlayout(g, [1 4], 'RowHeight', {36}, 'ColumnWidth', {150, 90, 50, 50}, ...
+                          'Padding', 0, 'ColumnSpacing', 8, 'BackgroundColor', T.surface);
+        kg.Layout.Row = 5; kg.Layout.Column = [1 4];
+        bl.kidx = uidropdown(kg, 'Items', {'K0 cart', 'K1 cart speed', 'K2 θ1', 'K3 θ1 rate', 'K4', 'K5'}, 'ItemsData', 0:5, ...
                              'FontSize', FM, 'BackgroundColor', T.raised, 'FontColor', T.ink);
         bl.kstep = uieditfield(kg, 'numeric', 'Value', 0.05, 'Limits', [0 1], 'FontSize', FM, ...
                                'BackgroundColor', T.sunken, 'FontColor', T.ink);
         bl.kminus = btn(kg, '−', @(~, ~) nudge(-1)); bl.kplus = btn(kg, '+', @(~, ~) nudge(+1));
-        bl.ksum = lab(kg, '', FS, T.ink2); bl.ksum.Layout.Row = 3; bl.ksum.Layout.Column = [1 6];
-        bl.ksum.FontName = MONO;
+        bl.ksum = lab(g, '', FS, T.ink2); bl.ksum.FontName = MONO; bl.ksum.Layout.Row = 6; bl.ksum.Layout.Column = [1 4];
     end
 
     function build_odrive()
-        g = uigridlayout(tab_od, [5 3], 'RowHeight', {'fit', 'fit', 'fit', '1x', 40}, 'ColumnWidth', {'1x', '1x', '1x'}, ...
-                         'Padding', [12 10 12 10], 'RowSpacing', 6, 'BackgroundColor', T.surface);
-        od.hdr = lab(g, 'ODRIVE S1  ·  over the STM32 SDO bridge (USB not needed)', FS, T.muted, 'bold');
-        od.hdr.Layout.Column = [1 3];
+        g = uigridlayout(tab_od, [5 3], 'RowHeight', {'fit', 'fit', 'fit', '1x', 44}, 'ColumnWidth', {'1x', '1x', '1x'}, ...
+                         'Padding', [16 12 16 16], 'RowSpacing', 8, 'ColumnSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
+        h = head(g, 'ODrive S1', 'over the STM32 SDO bridge; USB not needed'); h.Layout.Column = [1 3];
         od.live = lab(g, '', FM, T.ink2, '', true); od.live.Layout.Row = 2; od.live.Layout.Column = [1 3];
         od.live.FontName = MONO; od.live.VerticalAlignment = 'top';
-        h = lab(g, 'SETTINGS  ·  type a new value, WRITE (idle only), then SAVE', FS, T.muted, 'bold');
+        h = head(g, 'Settings', 'type a new value, Write (idle only), then Save');
         h.Layout.Row = 3; h.Layout.Column = [1 3];
         od.rows = {
             'config.dc_bus_overvoltage_trip_level', 'overvoltage trip', 'V'
@@ -402,9 +425,9 @@ start(tmr);
                          'ColumnEditable', [false false false true], 'ColumnWidth', {'1x', 90, 60, 90}, ...
                          'FontSize', FS, 'BackgroundColor', T.sunken, 'ForegroundColor', T.ink2);
         od.tbl.Layout.Row = 4; od.tbl.Layout.Column = [1 3];
-        od.read = btn(g, 'READ ALL', @(~, ~) od_read_all()); od.read.Layout.Row = 5; od.read.Layout.Column = 1;
-        od.write = btn(g, 'WRITE CHANGED', @(~, ~) od_write()); od.write.Layout.Row = 5; od.write.Layout.Column = 2;
-        od.save = btn(g, 'SAVE TO FLASH', @(~, ~) od_save()); od.save.Layout.Row = 5; od.save.Layout.Column = 3;
+        od.read = btn(g, 'Read all', @(~, ~) od_read_all()); od.read.Layout.Row = 5; od.read.Layout.Column = 1;
+        od.write = btn(g, 'Write changed', @(~, ~) od_write()); od.write.Layout.Row = 5; od.write.Layout.Column = 2;
+        od.save = btn(g, 'Save to flash', @(~, ~) od_save()); od.save.Layout.Row = 5; od.save.Layout.Column = 3;
     end
 
 %% ======================================================================
@@ -478,7 +501,7 @@ start(tmr);
         p = s.p;
         % ---- chips
         if ~live
-            set_chip(ch.link, 'fault', 'NO DATA');
+            set_chip(ch.link, 'fault', 'no data');
         elseif s.drop > 0 && s.rate < 90
             set_chip(ch.link, 'warn', sprintf('%.0f pk/s · %d lost', s.rate, s.drop));
         else
@@ -488,9 +511,9 @@ start(tmr);
         m7 = uint32(p.m7_fault); m4 = uint32(p.m4_fault);
         odrv_ok = live && ~bitand(m7, 8) && ~bitand(m7, 4);
         if ~live, set_chip(ch.odrv, 'normal', '—');
-        elseif bitand(m7, 8), set_chip(ch.odrv, 'fault', 'NO HEARTBEAT');
-        elseif bitand(m7, 4), set_chip(ch.odrv, 'fault', 'CAN TX FAIL');
-        elseif bitand(m7, 64), set_chip(ch.odrv, 'fault', 'AXIS FAULT');
+        elseif bitand(m7, 8), set_chip(ch.odrv, 'fault', 'no heartbeat');
+        elseif bitand(m7, 4), set_chip(ch.odrv, 'fault', 'CAN TX failing');
+        elseif bitand(m7, 64), set_chip(ch.odrv, 'fault', 'axis fault');
         else
             st = s.live.state;
             if isnan(st), set_chip(ch.odrv, 'active', 'on CAN');
@@ -498,7 +521,7 @@ start(tmr);
         end
         if ~isnan(s.loop_hz)
             set_chip(ch.loop, ternary(abs(s.loop_hz - 5000) < 50 && p.overrun == 0, 'active', 'warn'), ...
-                     sprintf('%.0f Hz · %d over', s.loop_hz, p.overrun));
+                     ternary(p.overrun == 0, sprintf('%.0f Hz', s.loop_hz), sprintf('%.0f Hz · %d overruns', s.loop_hz, p.overrun)));
         end
         [enc_lvl, enc_txt] = enc_health(p);
         set_chip(ch.enc, enc_lvl, enc_txt);
@@ -510,7 +533,6 @@ start(tmr);
             lvl = ternary(v < 41 || v > 49, 'warn', 'active');
             set_chip(ch.sup, lvl, sprintf('%.1f V · %.2f A', v, s.live.ibus));
         end
-        if s.run.active, set_chip(ch.rec, 'active', s.run.kind); else, set_chip(ch.rec, 'normal', 'off'); end
 
         % ---- rig drawing and history (10 Hz is plenty)
         if mod(s.tick, 2) == 0, refresh_rig(p); refresh_plots(); end
@@ -545,6 +567,7 @@ start(tmr);
     end
 
     function ok = have_link()
+        read_telemetry();   % a click can land before a late timer tick: drain the socket first
         ok = ~isempty(s.p) && (toc(s.t0) - s.t_last) < 0.5;
         if ~ok, add_log(sprintf('no telemetry (last packet %.2f s ago): command not sent', toc(s.t0) - s.t_last)); end
     end
@@ -553,29 +576,29 @@ start(tmr);
         % State word + why + the next step. Priority: link, faults, end
         % switches, active mode, then the first unmet bring-up step.
         if nargin < 2 || ~live
-            set_banner('NO LINK', 'fault', sprintf('No telemetry from %s. This PC must be %s on the STM32 link.', ...
+            set_banner('No link', 'fault', sprintf('No telemetry from %s. This PC must be %s on the STM32 link.', ...
                        P.stm32_ip, P.local_ip));
             return
         end
         p = s.p; mode = min(double(p.ctrl_mode), 6);
         if bitand(m7, 128)
-            set_banner('FAULT', 'fault', 'M7 hit Error_Handler: reset the board.'); return
+            set_banner('Fault', 'fault', 'M7 hit Error_Handler: reset the board.'); return
         end
         if p.rail_state >= 3
-            set_banner('END SWITCH', 'fault', 'Power was cut at a rail end. Move the cart off the switch, then CLEAR ERRORS.'); return
+            set_banner('End switch', 'fault', 'Power was cut at a rail end. Move the cart off the switch, then Clear errors.'); return
         end
         f = decode_faults(m7, m4);
         if ~isempty(f) && ~(numel(f) == 1 && bitand(m7, 8) && mode == 0)
-            set_banner('FAULT', 'fault', [f{1} '  →  CLEAR ERRORS once fixed.']); return
+            set_banner('Fault', 'fault', [f{1} '. Clear errors once fixed.']); return
         end
         if mode ~= 0 && mode ~= 3
-            set_banner(upper(MODE_NAME{mode + 1}), 'active', mode_detail(mode)); return
+            set_banner(MODE_NAME{mode + 1}, 'active', mode_detail(mode)); return
         end
         [k, hint] = next_step(live, odrv_ok, enc_lvl);
         if k == 0
-            set_banner('READY', 'active', 'Bring-up complete. Jog, identify or balance from the tabs.');
+            set_banner('Ready', 'active', 'Bring-up complete. Jog, identify or balance from the tabs.');
         else
-            set_banner('SETUP', 'next', hint);
+            set_banner('Next step', 'next', hint);
         end
     end
 
@@ -589,11 +612,11 @@ start(tmr);
     function txt = mode_detail(mode)
         p = s.p;
         switch mode
-            case MODE.POT_POS, txt = sprintf('Cart %.3f rev, target from %s. STOP NOW or IDLE ends it.', p.cart_pos, src_name());
-            case MODE.POT_VEL, txt = sprintf('Cart %+.3f rev/s, setpoint from %s. STOP NOW or IDLE ends it.', p.cart_vel, src_name());
+            case MODE.POT_POS, txt = sprintf('Cart %.3f rev, target from %s. Stop or Idle ends it.', p.cart_pos, src_name());
+            case MODE.POT_VEL, txt = sprintf('Cart %+.3f rev/s, setpoint from %s. Stop or Idle ends it.', p.cart_vel, src_name());
             case MODE.BALANCE, txt = sprintf('Holding upright: θ %+.1f deg, cart %.2f rev. Aborts past %d deg.', rad2deg(theta_rel(p)), p.cart_pos, ABORT_THETA_DEG);
             case MODE.SWINGUP, txt = 'Pumping energy into link 1; hands clear of the rail.';
-            case MODE.SYSID,   txt = 'Excitation running; capture on the IDENTIFY tab.';
+            case MODE.SYSID,   txt = 'Excitation running; capture on the Identify tab.';
             otherwise, txt = '';
         end
     end
@@ -602,27 +625,28 @@ start(tmr);
         p = s.p;
         steps = {live, 'Telemetry link'; odrv_ok, 'Power the ODrive and check the CAN wiring (node 0, 1 Mbit/s).';
                  strcmp(enc_lvl, 'active'), ['Link 1 encoder: ' enc_hint(p)];
-                 p.rail_state ~= 0, 'Home the rail (SETUP). Check the PE13 switch first; unwired it zeroes where the cart is.';
-                 ~isnan(s.theta0), 'Hold link 1 vertical and press ZERO θ (SETUP).';
-                 P.sign_checked, 'Tip link 1 towards the far end: θ must go positive. Then FLIP SIGN or confirm on SETUP.'};
+                 p.rail_state ~= 0, 'Home the rail (Setup tab). Check the PE13 switch first; unwired, Home rail zeroes where the cart is.';
+                 ~isnan(s.theta0), 'Hold link 1 upright and press Zero θ here (Setup tab).';
+                 P.sign_checked, 'Tip link 1 towards the far end: θ must go positive. Then Confirm sign on the Setup tab.'};
         k = find(~[steps{:, 1}], 1);
         if isempty(k), k = 0; hint = ''; else, hint = steps{k, 2}; end
     end
 
     function refresh_rig(p)
         homed = p.rail_state ~= 0; zeroed = ~isnan(s.theta0);
-        x = min(max(p.cart_pos, -0.6), P.rail_travel + 0.6); v = p.cart_vel;
-        set(draw.cart, 'Visible', onoff(homed), 'Position', [x - 0.35, -0.35, 0.7, 0.7]);
-        moving = homed && abs(v) > 0.05;
-        set(draw.vel, 'Visible', onoff(moving), 'XData', [x, x + 0.6 * v]);
-        set(draw.velhead, 'Visible', onoff(moving), 'XData', x + 0.6 * v, 'Marker', ternary(v > 0, '>', '<'));
-        set(draw.unhomed, 'Visible', onoff(~homed));
+        m = draw.m; u = draw.u;
+        if homed, xc = min(max(p.cart_pos, -0.3), P.rail_travel + 0.3) * m; else, xc = draw.Lm / 2; end
+        set(draw.cart, 'Position', [xc - 5 * u, -2.5 * u, 10 * u, 5 * u], 'LineStyle', ternary(homed, '-', '--'), ...
+            'FaceColor', ternary(homed, T.raised, T.sunken));
+        set(draw.wedge, 'XData', draw.wedge_x + xc); set(draw.abort, 'XData', draw.abort_x + xc);
+        set(draw.up, 'XData', [xc xc]); set(draw.pivot, 'XData', xc);
         if zeroed, phi = theta_rel(p); else, phi = P.theta_sign * wrap_pi(p.angle(1)); end
-        x0 = 0; y0 = 0; ang = phi;
+        ks = draw.R / (P.links_wired * P.link_len);
+        x0 = xc; y0 = 0; ang = phi;
         for k = 1:3
             if k <= P.links_wired
                 if k > 1, ang = ang + P.theta_sign * wrap_pi(p.angle(k)); end   % placeholder until 2/3 are wired
-                x1 = x0 + P.link_len * sin(ang); y1 = y0 + P.link_len * cos(ang);
+                x1 = x0 + ks * P.link_len * sin(ang); y1 = y0 + ks * P.link_len * cos(ang);
                 set(draw.link(k), 'XData', [x0 x1], 'YData', [y0 y1], 'Visible', 'on');
                 x0 = x1; y0 = y1;
             else
@@ -630,18 +654,26 @@ start(tmr);
             end
         end
         set(draw.tip, 'XData', x0, 'YData', y0);
-        setif(draw.link(1), 'Color', ternary(zeroed, T.ink, T.amber));
-        a = linspace(0, phi, 40); r = 0.4 * P.link_len;
-        set(draw.arc, 'XData', r * sin(a), 'YData', r * cos(a), 'Visible', onoff(zeroed));
-        set(draw.pendtxt, 'String', ternary(zeroed, '', 'not zeroed: raw encoder angle'));
+        lc = ternary(zeroed, T.ink, T.amber);
+        setif(draw.link(1), 'Color', lc); setif(draw.tip, 'MarkerFaceColor', lc);
+        notes = {};
+        if ~homed, notes{end+1} = 'not homed: cart drawn at centre'; end
+        if ~zeroed, notes{end+1} = 'θ not zeroed: raw angle'; end
+        if isempty(notes)
+            setif(rig_note, 'Text', 'green: arm zone   ·   amber: soft limits   ·   red: end switches');
+            setif(rig_note, 'FontColor', T.muted);
+        else
+            setif(rig_note, 'Text', strjoin(notes, '   ·   ')); setif(rig_note, 'FontColor', T.amber);
+        end
         th = rad2deg(theta_rel(p));
         setif(rv(1), 'Text', ternary(zeroed, sprintf('%+.1f', th), '—'));
         setif(rv(1), 'FontColor', ternary(zeroed && abs(th) < ARM_THETA_DEG, T.green, T.ink));
         setif(rv(2), 'Text', ternary(zeroed, sprintf('%+.2f', s.thdot), '—'));
-        setif(rv(3), 'Text', ternary(homed, sprintf('%.2f · %.0f', p.cart_pos, p.cart_pos * P.pulley_circ * 1000), ...
-                                     sprintf('%.2f motor', p.cart_pos)));
-        setif(rv(4), 'Text', sprintf('%+.2f', v));
-        if abs(ax.XLim(2) - (P.rail_travel + 0.8)) > 1e-6, build_rig(); end
+        setif(rc(3), 'Text', ternary(homed, sprintf('cart  rev from home  ·  %.0f mm', p.cart_pos * m * 1000), ...
+                                     'motor  rev  ·  not homed'));
+        setif(rv(3), 'Text', sprintf('%+.2f', p.cart_pos));
+        setif(rv(4), 'Text', sprintf('%+.2f', p.cart_vel));
+        if abs(draw.Lm - P.rail_travel * P.pulley_circ) > 1e-9, build_rig(); end
     end
 
     function refresh_plots()
@@ -650,6 +682,10 @@ start(tmr);
         t = s.hist_t(idx) - s.t_last;
         set(ln_th, 'XData', t, 'YData', s.hist_th(idx));
         set(ln_x, 'XData', t, 'YData', s.hist_x(idx));
+        homed = ~isempty(s.p) && s.p.rail_state ~= 0;
+        setif(ax_x, 'YLimMode', ternary(homed, 'manual', 'auto')); setif(ax_x, 'YTickMode', ternary(homed, 'manual', 'auto'));
+        if homed, setif(ax_x, 'YLim', [-1 P.rail_travel + 1]); setif(ax_x, 'YTick', [SOFT_MARGIN P.rail_travel - SOFT_MARGIN]); end
+        setif(ax_x.Title, 'String', ternary(homed, 'cart  rev   ·  dashes: soft limits', 'motor  rev   ·  not homed'));
         set(ln_u, 'XData', t, 'YData', s.hist_u(idx));
     end
 
@@ -658,8 +694,8 @@ start(tmr);
         hints = {sprintf('%.0f pk/s from %s, %d lost', s.rate, P.stm32_ip, s.drop), ...
                  ternary(odrv_ok, sprintf('heartbeat OK · %s', s.live.ver), 'no heartbeat: ODrive off, CAN wiring, node id'), ...
                  enc_hint(p), ...
-                 ternary(p.rail_state ~= 0, sprintf('zero set; cart at %.3f rev', p.cart_pos), 'HOME creeps onto the PE13 switch'), ...
-                 ternary(isnan(s.theta0), 'hold link 1 vertical, then ZERO θ', sprintf('captured; θ1 now %+.1f deg', rad2deg(theta_rel(p)))), ...
+                 ternary(p.rail_state ~= 0, sprintf('zero set; cart at %.3f rev', p.cart_pos), 'Home rail creeps onto the PE13 switch'), ...
+                 ternary(isnan(s.theta0), 'hold link 1 upright, then Zero θ here', sprintf('captured; θ1 now %+.1f deg', rad2deg(theta_rel(p)))), ...
                  ternary(P.sign_checked, sprintf('sign %+d confirmed', P.theta_sign), 'tip towards the far end: θ must go +')};
         first = find(~ok, 1);
         for k = 1:6
@@ -672,7 +708,7 @@ start(tmr);
         enable(su.home, idle && odrv_ok, first == 4);
         enable(su.zero, idle, first == 5);
         enable(su.flip, idle && ~isnan(s.theta0), first == 6);
-        su.flip.Text = ternary(first == 6, 'CONFIRM / FLIP', 'FLIP SIGN');
+        su.flip.Text = ternary(first == 6, 'Confirm sign', 'Flip sign');
     end
 
     function refresh_jog(p, live)
@@ -686,8 +722,8 @@ start(tmr);
         homed = p.rail_state ~= 0;
         for h = {jg.pos, jg.go_home, jg.go_mid, jg.go_far}, setif(h{1}, 'Enable', onoff(ok && homed)); end
         for h = {jg.vel, jg.vel0}, setif(h{1}, 'Enable', onoff(ok)); end
-        if ~remote, msg = 'Switch to REMOTE to drive from the panel (the pot drives in POT).';
-        elseif ~homed, msg = 'Velocity works now; position needs HOME first.';
+        if ~remote, msg = 'Switch to REMOTE to drive from the panel. In POT the potentiometer drives.';
+        elseif ~homed, msg = 'Velocity works now. Position needs Home rail first (Setup tab).';
         else, msg = sprintf('Soft limits %.1f to %.1f rev. Position moves are slewed and clamped by the firmware.', ...
                             SOFT_MARGIN, P.rail_travel - SOFT_MARGIN); end
         setif(jg.note, 'Text', msg);
@@ -697,9 +733,9 @@ start(tmr);
         typ = idg.type.Value; driving = ~strcmp(typ, 'free');
         idle = live && p.ctrl_mode == 0;
         why = '';
-        if ~idle, why = 'Needs IDLE.';
-        elseif isnan(s.theta0), why = 'Zero θ first (SETUP), or the captured θ is meaningless.';
-        elseif driving && p.rail_state == 0, why = 'Driving runs need a homed rail (SETUP).';
+        if ~idle, why = 'Needs Idle.';
+        elseif isnan(s.theta0), why = 'Zero θ first (Setup tab), or the captured θ is meaningless.';
+        elseif driving && p.rail_state == 0, why = 'Driving runs need a homed rail (Setup tab).';
         elseif bitand(uint32(p.m7_fault), 8), why = 'ODrive not on CAN.';
         end
         if s.run.active
@@ -712,20 +748,20 @@ start(tmr);
     function refresh_balance(p, live, odrv_ok)
         th = rad2deg(theta_rel(p)); x = p.cart_pos;
         lo = SOFT_MARGIN + ARM_XMARGIN; hi = P.rail_travel - SOFT_MARGIN - ARM_XMARGIN;
+        idle = live && p.ctrl_mode == 0;
         g = [p.rail_state ~= 0, ~isnan(s.theta0), odrv_ok && p.m7_fault == 0, ...
-             abs(th) < ARM_THETA_DEG, abs(s.thdot) < ARM_THDOT, abs(p.cart_vel) < ARM_XDOT, x >= lo && x <= hi];
+             abs(th) < ARM_THETA_DEG, abs(s.thdot) < ARM_THDOT, abs(p.cart_vel) < ARM_XDOT, x >= lo && x <= hi, idle];
         g(isnan(g)) = false;
         vals = {RAIL_NAME{min(double(p.rail_state), 4) + 1}, ternary(isnan(s.theta0), 'no', 'yes'), ...
                 ternary(g(3), 'ok', sprintf('0x%02X', p.m7_fault)), sprintf('%+.1f', th), sprintf('%+.2f', s.thdot), ...
-                sprintf('%+.2f', p.cart_vel), sprintf('%.2f  [%.1f %.1f]', x, lo, hi)};
-        for k = 1:7
+                sprintf('%+.2f', p.cart_vel), sprintf('%.2f  [%.1f %.1f]', x, lo, hi), MODE_NAME{min(double(p.ctrl_mode), 6) + 1}};
+        for k = 1:8
             L = LEVEL.(ternary(g(k), 'active', 'warn'));
             setif(bl.glyph(k), 'Text', L{1}); setif(bl.glyph(k), 'FontColor', L{2}); setif(bl.val(k), 'Text', vals{k});
         end
-        idle = live && p.ctrl_mode == 0;
-        enable(bl.bal, idle && all(g), idle && all(g));
+        enable(bl.bal, all(g), all(g));
         hanging = ~isnan(th) && abs(th) > 150;
-        enable(bl.swing, idle && all(g([1 2 3 7])) && hanging, false);
+        enable(bl.swing, all(g([1 2 3 7 8])) && hanging, false);
         setif(bl.ksum, 'Text', sprintf('sent so far:  %s', sprintf('K%d %+.2f  ', [0:5; s.kdelta])));
         enable(bl.kminus, live, false); enable(bl.kplus, live, false);
         setif(bl.rec, 'Enable', onoff(live || s.run.active));
@@ -782,7 +818,7 @@ start(tmr);
         P.rail_travel = su.k_travel.Value; P.pulley_circ = su.k_circ.Value;
         P.links_wired = round(su.k_links.Value); P.link_len = su.k_len.Value;
         save_prefs(P); jg.pos.Limits = [0 P.rail_travel]; jg.pos.MajorTicks = 0:2:P.rail_travel;
-        add_refs(ax_x, [SOFT_MARGIN P.rail_travel - SOFT_MARGIN]); build_rig();
+        ax_x.YLim = [-1 P.rail_travel + 1]; add_refs(ax_x, [SOFT_MARGIN P.rail_travel - SOFT_MARGIN]); build_rig();
         add_log('rig constants saved');
     end
 
@@ -1017,7 +1053,7 @@ start(tmr);
             end
         end
         ok = ~isempty(s.hk_t) && toc(s.hk_t) < 5;
-        setif(stop_btn, 'Text', ternary(ok, sprintf('STOP NOW   Esc · %s', P.stop_key), 'STOP NOW   (Esc)'));
+        setif(stop_btn, 'Text', ternary(ok, sprintf('STOP   Esc · %s', P.stop_key), 'STOP   Esc'));
         if isempty(s.hk_t) && ~s.hk_warned && toc(s.t0) > 8
             add_log(sprintf('global stop key not running (is %s on the PATH?). Esc works only while this window is active.', P.python));
             s.hk_warned = true;
@@ -1048,6 +1084,9 @@ start(tmr);
     end
 
     function on_close(~, ~)
+        % Closing the panel must not leave the cart moving on a setpoint
+        % nobody can change any more: stop anything that is running.
+        if ~isempty(s.p) && ~any(s.p.ctrl_mode == [MODE.IDLE MODE.SAFE_STOP]), stop_now(); end
         try, stop(tmr); delete(tmr); catch, end %#ok<NOCOM>
         if s.run.active, finish_capture(true); end
         save_prefs(P);
@@ -1090,6 +1129,15 @@ start(tmr);
 end
 
 %% ===== File-scope helpers ================================================
+function k = text_scale()
+% Windows "Make text bigger" factor (Settings > Accessibility > Text size), 1 if unset.
+k = 1;
+try
+    k = max(1, double(winqueryreg('HKEY_CURRENT_USER', 'Software\Microsoft\Accessibility', 'TextScaleFactor')) / 100);
+catch
+end
+end
+
 function P = load_prefs()
 D = struct('stm32_ip', '192.168.1.10', 'local_ip', '192.168.1.5', 'rail_travel', 12, ...
            'pulley_circ', 0.072, 'links_wired', 1, 'link_len', 0.30, 'theta_sign', 1, ...
@@ -1112,9 +1160,9 @@ end
 function [lvl, txt] = enc_health(p)
 raw = p.enc_raw(1); agc = bitand(p.enc_diaagc(1), 255);
 magl = bitand(p.enc_diaagc(1), 2048) > 0; magh = bitand(p.enc_diaagc(1), 1024) > 0;
-if raw == 0, lvl = 'fault'; txt = 'DEAD BUS';
-elseif magl, lvl = 'warn'; txt = sprintf('MAGNET WEAK · agc %d', agc);
-elseif magh, lvl = 'warn'; txt = sprintf('MAGNET STRONG · agc %d', agc);
+if raw == 0, lvl = 'fault'; txt = 'no SPI answer';
+elseif magl, lvl = 'warn'; txt = sprintf('magnet weak · agc %d', agc);
+elseif magh, lvl = 'warn'; txt = sprintf('magnet strong · agc %d', agc);
 else, lvl = 'active'; txt = sprintf('agc %d', agc);
 end
 end
@@ -1125,7 +1173,7 @@ switch lvl
     case 'active', h = sprintf('field OK (%s)', txt);
     case 'fault', h = 'no SPI answer: check MISO, power and CS (PD14)';
     otherwise
-        if contains(txt, 'WEAK'), h = 'field too weak: fit the magnet or close the gap (0.5-2.5 mm)';
+        if contains(txt, 'weak'), h = 'field too weak: fit the magnet or close the gap (0.5-2.5 mm)';
         else, h = 'field too strong: increase the gap'; end
 end
 end
