@@ -99,10 +99,11 @@ STM32H745 on the NUCLEO-H745ZI-Q. The Cortex-M7 owns the real-time I/O (encoders
 | User button | GPIO | `PC13` | M7 |
 | Status LEDs | GPIO | green `PB0`, yellow `PE1`, red `PB14` | M7 |
 | Control-loop scope | GPIO | `PE2` (toggles at 5 kHz) | M7 |
-| ESP32 console | USART2 | TX `PD5`, RX `PD6` | M4 |
+| Display console (ESP32-S3) | USART2, 921600 | TX `PD5` → display GPIO6 (J6 pin 3, via 1 kΩ); RX `PD6` ← display GPIO43 (wire on R97) | M4 |
+| Joints 2 + 3 (cart receiver XIAO) | USART6 RX only, 2 Mbaud, DMA1 Stream 2 (set up in `joint_uart.c`, not CubeMX) | RX `PC7` (CN7 pin 11) ← XIAO D6 | M4 |
 | Host dashboard | Ethernet (RMII, LAN8742) | static `192.168.1.10` | M4 |
 
-The three rail switches are wired NC-to-GND with internal pull-ups, so an open contact or a broken wire reads high and is fail-safe. The two **end** switches cut power and latch on contact; the inboard **homing** switch (polled during homing) sets the rail zero. Encoder CS1/CS2 alias CS0 (`PD14`) until links 2 and 3 are wired. Full detail in `docs/STM32_pinout.pdf`.
+The three rail switches are wired NC-to-GND with internal pull-ups, so an open contact or a broken wire reads high and is fail-safe. The two **end** switches cut power and latch on contact; the inboard **homing** switch (polled during homing) sets the rail zero. Only link 1's encoder is on SPI (`AS5047P_NUM_ENC` 1): joints 2 and 3 come over the radio, see [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md). Full detail in `docs/STM32_pinout.pdf`; USART6 on `PC7` is newer than that PDF.
 
 ---
 
@@ -112,6 +113,8 @@ The three rail switches are wired NC-to-GND with internal pull-ups, so an open c
 CM7/          Cortex-M7 firmware: the real-time control core
   control_loop.c    5 kHz ISR: encoder read, dispatch, motor command, watchdog feed
   state_est.c       [x, ẋ, θ, θ̇] estimator (finite-difference + Butterworth filter)
+  joint_est.c       joints 2 + 3 from the radio: Kalman filter, carried over the radio delay
+  cart_brake.c      controlled cart stop (armed by CTRL_USES_JOINTS_23 / CART_BRAKE_ON_ABORT)
   balance_ctrl.c    LQR balance controller with arm gate + abort envelope
   swingup_ctrl.c    energy-shaping swing-up with automatic catch → balance handoff
   sysid.c           on-rig excitation generator (chirp / PRBS / step / free swing)
@@ -121,7 +124,9 @@ CM7/          Cortex-M7 firmware: the real-time control core
   pot_ctrl.c        button / fader / mode supervision
 
 CM4/          Cortex-M4 firmware: the communications core
-  telemetry.c       100 Hz UDP dashboard feed
+  telemetry.c       100 Hz UDP dashboard feed (118 B, with radio-joint health)
+  joint_uart.c      USART6 from the cart receiver: joints 2 + 3 at 1 kHz
+  joint_link.c      radio frames -> timed samples in g_shared.joint_ring
   matlab_rx.c       command channel (validated, per-field)
   idlog_tx.c        1 kHz system-ID logging stream
   esp_link.c        UART link to the ESP32 console
@@ -130,7 +135,11 @@ CM4/          Cortex-M4 firmware: the communications core
 Common/       Shared inter-core contract (g_shared) and wire protocols
 matlab/       System-ID logger, grey-box fitter, LQR + swing-up designers, live GUI
 ESP32_Display/  LVGL kiosk UI for the public demo console
-docs/         STM32 pin-map reference
+ESP32_Display_JointRx/  the console plus the joints 2 + 3 radio readout
+ESP32C3_JointNode/      link 2 node: reads joints 2 + 3, broadcasts at 1 kHz
+ESP32C3_CartReceiver/   cart receiver: forwards the joints to USART6
+tools/joint_link_sim/   PC simulation and unit tests of the whole joint path
+docs/         STM32 pin-map reference; BRINGUP.md (start-to-finish bring-up); JOINTS_RADIO.md (joints over the radio)
 ```
 
 ---

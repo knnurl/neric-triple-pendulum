@@ -1,0 +1,188 @@
+# Bring-up, start to finish
+
+The order to bring the rig up in, from flashing to the first triple balance.
+Each step says what to do, what "pass" looks like, and what it needs first.
+It keeps the U-numbers of the earlier bench plan; the radio-joint steps are
+R1 to R3. Details: [JOINTS_RADIO.md](JOINTS_RADIO.md), the board READMEs, and
+`ESP32_Display_JointRx/FIRST_USE.md`.
+
+## Rules for every step
+
+- **Never arm or power the motor with the Nucleo's ST-Link USB plugged in.**
+  The ground loop dropped the board off USB and Ethernet on 2026-12-11. For
+  motor work, power the Nucleo from E5V with the USB out.
+- **No PC on any ESP32's USB while the motor is armed**, for the same
+  reason. Unplug the cart receiver's 5 V wire before plugging its USB in.
+- **Supply:** about 45 V with a current limit (3 A for bench work). Swap to
+  the 500 W unit before swing-up.
+- **Stopping:** Esc or F9 in the panel (F9 works even when MATLAB isn't
+  focused), the panel's Idle button, the Nucleo button.
+- **Before any torque experiment:** end stops with springs fitted, and end
+  switches wired.
+
+## 1. Flash (U1)
+
+| Board | Project | How |
+|---|---|---|
+| STM32 M7 **and** M4, together | `CM7`, `CM4` | CubeIDE build, then STM32_Programmer_CLI. Both cores: the shared memory and the telemetry grew on 2026-12-12. |
+| Link 2 node | `ESP32C3_JointNode` | `pio run -t upload` (done 2026-12-12, MAC A8:46:74:DD:EC:08) |
+| Cart receiver | `ESP32C3_CartReceiver` | `pio run -t upload` |
+| Display | `ESP32_Display_JointRx` | `pio run -t upload`, through the "USB" port |
+
+**Pass.** Run the panel against the real board:
+- Link chip green, about 100 pk/s;
+- M7 loop chip at 5000 Hz;
+- the Radio chip reads "off" until the receiver is wired.
+
+**Tip.** Open an ESP32's USB serial with DTR and RTS off (PlatformIO's
+monitor does). Opening it with pyserial's defaults resets the C3 into
+download mode.
+
+## 2. ODrive watchdog drill (U2)
+
+The ODrive settings are already saved over CAN (2026-12-11). The drill is
+left:
+1. Nucleo on E5V, USB out.
+2. Arm in POT velocity 0.
+3. Unplug CAN, or halt the M7.
+
+**Pass:** the axis disarms with `WATCHDOG_TIMER_EXPIRED` within about 0.5 s.
+Recover with Clear errors.
+
+## 3. Link 1 encoder (U1)
+
+Fix the magnet. On 2026-12-11 it read MAGL with AGC 255: field too weak,
+gap too big or magnet missing.
+
+**Pass:** Encoder chip green, AGC 40 to 180, MAGL clear.
+
+## 4. Rail ends (U9)
+
+1. Print the P2S plate: stops, switch brackets, trip vane. Fit 4 springs
+   (about 7 N/mm, OD ≤ 10 mm, 50 mm).
+2. Wire the switches normally-closed to GND:
+   - home-end hard limit to PD15;
+   - far-end hard limit to PE11;
+   - inboard homing switch to PE13.
+
+   Then `RAIL_HOME_SWITCH_WIRED` 1.
+
+**Pass:**
+- Home rail creeps onto PE13 and zeroes there;
+- pressing each end switch cuts power and latches (Rail chip "end switch",
+  then Clear errors).
+
+## 5. Estimator (U3)
+
+1. Home, hold link 1 upright, Zero θ.
+2. Tip it towards the far end: θ must read positive. If not, use Flip sign
+   in the panel, then set `STATE_EST_THETA_SIGN`.
+3. Record a free swing: `id_logger('free')`.
+
+**Pass:** clean θ and θ̇, no ring drops.
+
+## 6. Measurements (U4)
+
+- **`pulley_circ`:** jog, read Δrev, tape-measure. Nominal 0.072 m/rev.
+- **`RAIL_TRAVEL_REV`:** about 16.1 rev between the soft switches. Set it
+  in `rail_limits.h` and in `CART_DISP_MAX_REV` in both display copies'
+  `ui.cpp`.
+
+## 7. Display console (U10, revised 2026-12-12)
+
+1. Flash and check first light. The driver now sets up the CH422G and uses
+   the schematic's pins. If the screen stays dark, prove the board with
+   Waveshare's demo (FIRST_USE.md).
+2. Wire the console:
+   - solder a wire on R97 (CH343 side) to PD6;
+   - PD5 through 1 kΩ to J6 pin 3 (GPIO6);
+   - J6 pin 2 to GND.
+
+**Pass:**
+- LINK dot green, mode pill follows the panel;
+- HOME, ZERO, CLEAR and the mode buttons act;
+- numbers show (not "f");
+- the EXPERT page's joints block reads "waiting for the joint node".
+
+## R1. Radio joints on the bench
+
+The node runs on its battery, where link 2 will be. The cart receiver is on
+USB only (not yet on the STM32), and so is the display.
+
+1. Turn each encoder magnet by hand. Watch the angles on the display's
+   EXPERT page and in the receiver's `jr` line.
+2. Log the receiver's USB serial for an hour: `pio device monitor > joints_1h.log`.
+3. Measure the node's current. Optionally add the battery divider (node
+   README).
+
+**Pass:**
+- "lost (samples)" stays 0;
+- outages stay 0;
+- RSSI is steady;
+- the node's own line shows "air" at about 270 µs and send errors 0.
+
+## R2. Radio joints into the STM32
+
+Wire the cart receiver:
+- D6 to PC7 (CN7 pin 11, check the silkscreen);
+- 5V to 5V;
+- GND to GND.
+
+**Pass:**
+- the panel's Radio chip is green, "1000/s · −xx dBm";
+- with "Links wired" 3, the rig view moves when you turn the magnets;
+- the display shows the same angles.
+
+## 8 to 10. Single-link system ID and first balance (U5 to U7)
+
+1. Run free swings, steps, a chirp, and PRBS (held out), smallest
+   amplitudes first.
+2. Run `id_fit` (aim for 80 % or better), then `lqr_design`. Paste
+   `BAL_K_BASE` and rebuild.
+3. First balance.
+4. Abort drills: button, E-STOP, push past 15°, soft-band exit, and the
+   three fault drills.
+
+The radio joints aren't needed for this.
+
+## Parallel: mechanics
+
+- **Rail 2.** Single-rail dial-gauge test, then decide on the roller outrigger.
+- **Motor upright.** USB-C notch.
+- **Table height.** Confirm it before cutting the 300 mm links.
+- **Links v1.**
+  - Waterjet the plates, CNC the H7 bores, bond the bearings.
+  - Joint 2's magnet rod and cap: centre it by watching the MAG register
+    over a turn.
+  - Fit the AS5047P boards.
+  - Node, cell and switch in the link 2 tray, antenna clear.
+
+## R3. Radio joints on the rig
+
+1. **Signs.** Hold link 1 still and tip link 2 towards the far end: joint 2
+   must read positive. Same for link 3. Otherwise set `JOINT_EST_SIGN_2/3`
+   to −1.
+2. **Zero.** Hold the whole chain straight up and press Zero θ. That zeroes
+   link 1 and joints 2 and 3.
+3. **Radio latency.** Mount a radio encoder's magnet on the same turning
+   shaft as the wired joint 1 encoder. Log both, fit the time offset between
+   them, and set `JOINT_RADIO_LATENCY_US` (300 µs estimate now).
+
+## 11. Triple balance
+
+1. System ID of the triple, then the LQR design.
+2. Set `CTRL_USES_JOINTS_23` 1. Arming then needs valid, zeroed joints, and
+   radio loss ends the run with a controlled cart stop.
+3. Retune `JOINT_EST_KF_Q` with the gains.
+4. Abort drills plus a **radio-loss drill:** switch the node off mid-run.
+   **Pass:** the run stops within about 10 ms and the cart brakes to a halt.
+5. Consider `CART_BRAKE_ON_ABORT` for fast runs.
+
+## 12. Swing-up (U8)
+
+Only after balance is boringly reliable, and on the 500 W supply.
+
+## Merging
+
+Once steps 1 to 7 and R1 to R2 pass on the rig, merge `odrive-sdo-bridge`
+into `main`.
