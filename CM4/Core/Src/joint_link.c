@@ -17,12 +17,6 @@
 #include "stm32h7xx.h"
 #endif
 
-/* Time on the wire of one whole 0x30 frame (header + payload + CRC), 10 bits
- * per byte at ESPLINK_BAUD, rounded to the nearest microsecond. */
-#define JOINT_UART_FRAME_US \
-    ((uint32_t)((((uint64_t)(ESPLINK_OVERHEAD + sizeof(JrForward_t))) * 10u * 1000000u \
-                 + ESPLINK_BAUD / 2u) / ESPLINK_BAUD))
-
 static uint32_t s_last_idx = 0u;
 static uint8_t  s_have = 0u;
 
@@ -47,7 +41,8 @@ static void publish(uint32_t idx, uint32_t t_us, const JrSample_t *s, const JrPa
     g_shared.joint_head = h + 1u;
 }
 
-int JointLink_OnFrame(const uint8_t *payload, uint8_t len, uint32_t t_end_us)
+int JointLink_OnFrame(const uint8_t *payload, uint8_t len, uint32_t t_end_us,
+                      uint32_t frame_us)
 {
     JrForward_t f;
     if (len != sizeof(f)) {
@@ -63,7 +58,7 @@ int JointLink_OnFrame(const uint8_t *payload, uint8_t len, uint32_t t_end_us)
     g_shared.joint_rssi = f.rssi_dbm;
 
     /* When the node handed this packet to its radio, on the shared clock. */
-    uint32_t t_send = t_end_us - JOINT_UART_FRAME_US - f.fwd_us - JOINT_RADIO_LATENCY_US;
+    uint32_t t_send = t_end_us - frame_us - f.fwd_us - JOINT_RADIO_LATENCY_US;
 
     uint32_t seq = f.pkt.seq;
     uint32_t n_new = 1u;                  /* first packet: just its newest sample */

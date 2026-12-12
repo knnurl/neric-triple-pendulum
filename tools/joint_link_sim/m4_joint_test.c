@@ -7,9 +7,9 @@
  * not taken yet. */
 #include <stdio.h>
 #include <string.h>
-#include "joint_link.h"
 #include "joint_radio_proto.h"
 #include "esp_link_proto.h"
+#include "joint_link.h"
 #include "shared_state.h"
 
 SharedState_t g_shared;
@@ -18,7 +18,7 @@ static int g_fail = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
                               printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static const uint32_t kFwd = 200, kFrameUs = 467;   /* 43 bytes at 921600 baud */
+static const uint32_t kFwd = 200, kFrameUs = JOINT_FRAME_US(921600u);   /* 467 us */
 
 /* A frame for sample seq: s[k] is sample seq - k, taken (1000*k + 40) us
  * before the send; raw angle = the sample index, for checking. */
@@ -37,7 +37,7 @@ static int send(uint32_t seq, uint32_t t_end, uint8_t magic, int young_node)
     f.pkt.diag[0] = JR_DIAG_LF;
     f.pkt.agc[1] = 71;
     f.fwd_us = (uint16_t)kFwd;
-    return JointLink_OnFrame((const uint8_t *)&f, (uint8_t)sizeof(f), t_end);
+    return JointLink_OnFrame((const uint8_t *)&f, (uint8_t)sizeof(f), t_end, kFrameUs);
 }
 
 /* Newest n published samples, oldest first, must be idx0, idx0+1, ... */
@@ -91,7 +91,7 @@ int main(void)
     CHECK(send(20, 1010000, 0x00, 0) == -1, "bad magic");
     {
         uint8_t junk[10] = {0};
-        CHECK(JointLink_OnFrame(junk, sizeof(junk), 1) == -1, "bad length");
+        CHECK(JointLink_OnFrame(junk, sizeof(junk), 1, kFrameUs) == -1, "bad length");
     }
     CHECK(g_shared.joint_bad == 2, "bad %u, want 2", (unsigned)g_shared.joint_bad);
 

@@ -29,6 +29,7 @@
 #include "watchdog.h"
 #include "telemetry.h"
 #include "esp_link.h"
+#include "joint_uart.h"
 #include "idlog_tx.h"
 /* USER CODE END Includes */
 
@@ -93,6 +94,16 @@ static const osThreadAttr_t telemetryTask_attributes = {
 static osThreadId_t        espRxTaskHandle;
 static const osThreadAttr_t espRxTask_attributes = {
     .name       = "espRxTask",
+    .stack_size = 256 * 4,
+    .priority   = (osPriority_t) osPriorityAboveNormal,
+};
+
+/* Cart receiver XIAO -> USART6 (joint_uart.c): joints 2 + 3 at 1 kHz.
+ * Same priority as the display RX task; timestamps come from the ISR, so
+ * task latency only delays, never mis-times, a sample. */
+static osThreadId_t        jointUartTaskHandle;
+static const osThreadAttr_t jointUartTask_attributes = {
+    .name       = "jointUartTask",
     .stack_size = 256 * 4,
     .priority   = (osPriority_t) osPriorityAboveNormal,
 };
@@ -240,6 +251,7 @@ int main(void)
   telemetryTaskHandle = osThreadNew(StartTelemetryTask, NULL, &telemetryTask_attributes);
   espRxTaskHandle     = osThreadNew(EspLink_RxTask,     NULL, &espRxTask_attributes);
   espTxTaskHandle     = osThreadNew(EspLink_TxTask,     NULL, &espTxTask_attributes);
+  jointUartTaskHandle = osThreadNew(JointUart_RxTask,   NULL, &jointUartTask_attributes);
   idLogTxTaskHandle   = osThreadNew(StartIdLogTxTask,   NULL, &idLogTxTask_attributes);
   /* USER CODE END RTOS_THREADS */
 

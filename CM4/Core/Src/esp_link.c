@@ -261,7 +261,9 @@ static void dispatch_frame(uint8_t type, const uint8_t *payload, uint8_t len)
     case ESPLINK_TYPE_HOME:         apply_home_esp();                  break;
     case ESPLINK_TYPE_ZERO_UPRIGHT: apply_zero_upright_esp();          break;
     case ESPLINK_TYPE_JOINTS:       /* 1 kHz stream: no ACK */
-        (void)JointLink_OnFrame(payload, len, s_byte_end_us);
+        taskENTER_CRITICAL();       /* joint_uart.c's task calls it too */
+        (void)JointLink_OnFrame(payload, len, s_byte_end_us, JOINT_FRAME_US(ESPLINK_BAUD));
+        taskEXIT_CRITICAL();
         break;
     default:
         s_type_err++;

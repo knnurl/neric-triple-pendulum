@@ -253,10 +253,13 @@ void WWDG_IRQHandler(void)
  *        esp_link only when the event is for huart2.
  */
 #include "esp_link.h"
+#include "joint_uart.h"
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
     if (huart->Instance == USART2) {
         EspLink_OnRxIdleOrCpltISR(Size);
+    } else if (huart->Instance == USART6) {
+        JointUart_OnRxEventISR(Size);      /* cart receiver: joints 2 + 3 */
     }
 }
 
@@ -273,6 +276,8 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART2) {
         EspLink_OnRxErrorISR();
+    } else if (huart->Instance == USART6) {
+        JointUart_OnErrorISR();
     }
 }
 

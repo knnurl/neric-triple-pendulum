@@ -32,6 +32,10 @@ CC=${CC:-"$(dirname "$CXX")/clang.exe"}
 "$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
     m4_joint_test.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_test.exe
 $OUT/m4_joint_test.exe
+# The cart receiver's UART parser (CM4 joint_uart_rx.c) into joint_link, through a wrapping DMA ring.
+"$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -DJOINT_UART_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
+    m4_joint_uart_test.c $R/CM4/Core/Src/joint_uart_rx.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_uart_test.exe
+$OUT/m4_joint_uart_test.exe
 # The STM32 side end to end: real M4 handler into the real M7 estimator (CM7 joint_est.c).
 "$CC" -std=c11 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -DJOINT_LINK_HOST_TEST -DJOINT_EST_HOST_TEST \
     -I$R/Common/Inc -I$R/CM4/Core/Inc -I$R/CM7/Core/Inc m7_joint_est_test.c \

@@ -46,6 +46,17 @@ It checks:
 - node restarts and rejected frames;
 - the ring wrap and the clock wrap.
 
+**Cart UART parser test.** `m4_joint_uart_test.c` sends 30 joint frames at
+2 Mbaud through a 512-byte DMA ring that wraps, into the real
+`CM4/Core/Src/joint_uart_rx.c` and `joint_link.c`. Between the frames:
+- junk bytes;
+- one frame with a bad CRC, whose sample comes back from the next frame's
+  repeat;
+- one frame of another type.
+
+Every published sample time must equal the node's true sample time to the
+microsecond. Result: 16 of 16 exact, nothing lost.
+
 **STM32 chain test.** `m7_joint_est_test.c` feeds frames through the real M4
 handler into the real M7 estimator (`CM7/Core/Src/joint_est.c`). The node
 samples every 1 ms with jitter and the M7 ticks on its own phase. Motion:

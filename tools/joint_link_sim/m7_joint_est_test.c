@@ -92,7 +92,7 @@ int main(void)
         int gap = (next_frame_k >= 2000 && next_frame_k < 2015);   /* radio silent 15 ms at t = 3 s */
         if (frame_t <= next_tick) {
             g_now = frame_t;
-            if (!gap) JointLink_OnFrame((const uint8_t *)&f, sizeof(f), frame_t);
+            if (!gap) JointLink_OnFrame((const uint8_t *)&f, sizeof(f), frame_t, 467u);
             next_frame_k++;
             s_bad3 = (next_frame_k >= 2500 && next_frame_k < 2505);
             frame_t = node_sample_and_frame(next_frame_k, &f);
@@ -159,7 +159,7 @@ int main(void)
     double t0 = e.t_us * 1e-6;
     JointEst_ZeroStraight();
     for (int k = 0; k < 50; k++) {
-        g_now = frame_t; JointLink_OnFrame((const uint8_t *)&f, sizeof(f), frame_t);
+        g_now = frame_t; JointLink_OnFrame((const uint8_t *)&f, sizeof(f), frame_t, 467u);
         next_frame_k++; frame_t = node_sample_and_frame(next_frame_k, &f);
         g_now += 300; JointEst_Tick();
     }
