@@ -71,7 +71,7 @@ system(sprintf('start "" /B %s "%s" %s %s %s %d', P.python, fullfile(FDIR, 'stop
 s = struct('rx_ok', 0, 'rx_bad', 0, 'drop', 0, 'last_seq', 0, 't_last', -inf, ...
            'p', [], 'rate', 0, 'rate_n', 0, 'rate_t', tic, 'loop_hz', NaN, ...
            'loop_ref', [], 'enc_prev', 0, 'enc_rising', false, ...
-           'theta0', NaN, 'th_prev', NaN, 'thdot', 0, 'kdelta', zeros(1, 6), ...
+           'theta0', NaN, 'joint0', [0 0], 'th_prev', NaN, 'thdot', 0, 'kdelta', zeros(1, 6), ...
            'hist_t', nan(1, HIST_N), 'hist_th', nan(1, HIST_N), 'hist_x', nan(1, HIST_N), ...
            'hist_u', nan(1, HIST_N), 'hi', 0, 't0', tic, 'tick', 0, ...
            'run', struct('active', false), 'sdo_q', {{}}, 'sdo_inflight', [], ...
@@ -645,7 +645,9 @@ start(tmr);
         x0 = xc; y0 = 0; ang = phi;
         for k = 1:3
             if k <= P.links_wired
-                if k > 1, ang = ang + P.theta_sign * wrap_pi(p.angle(k)); end   % placeholder until 2/3 are wired
+                % joints 2 + 3 arrive over the radio as raw angles; zeroed at Zero θ
+                % with link 1. Signs follow the firmware's JOINT_EST_SIGN_2/3 (+1).
+                if k > 1, ang = ang + wrap_pi(p.angle(k) - s.joint0(k - 1)); end
                 x1 = x0 + ks * P.link_len * sin(ang); y1 = y0 + ks * P.link_len * cos(ang);
                 set(draw.link(k), 'XData', [x0 x1], 'YData', [y0 y1], 'Visible', 'on');
                 x0 = x1; y0 = y1;
@@ -796,6 +798,7 @@ start(tmr);
         if ~have_link(), return; end
         send_cmd(8, [], 'ZERO θ');
         s.theta0 = s.p.angle(1); s.th_prev = NaN; s.thdot = 0;
+        s.joint0 = s.p.angle(2:3);   % joints 2 + 3 (radio): the firmware zeroes them on the same press
         add_log(sprintf('upright captured here at raw %.4f rad (firmware zero is RAM-only: redo after every reboot)', s.theta0));
     end
 
