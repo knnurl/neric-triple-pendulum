@@ -12,9 +12,10 @@
  *    phi[j]      joint angle, rad, 0 = straight, (-pi, +pi], at the newest
  *                good sample's time. These are JOINT angles, as measured:
  *                link 2 relative to link 1, link 3 relative to link 2.
- *    phi_dot[j]  rad/s: wrap-aware finite difference over the samples' own
- *                timestamps, smoothed by the same 2nd-order Butterworth as
- *                link 1 (STATE_EST_LPF_HZ)
+ *    phi_dot[j]  rad/s: from a constant-velocity Kalman filter stepped over
+ *                the samples' own timestamps (JOINT_EST_KF 1, default), or
+ *                a finite difference through link 1's 40 Hz Butterworth (0).
+ *                With the Kalman filter, phi is the filtered angle too.
  *    phi_now[j]  phi carried forward to this tick: phi + phi_dot * age. The
  *                age (radio path, typically 1 to 2 ms) is capped at
  *                JOINT_EST_MAX_HOLD_US.
@@ -56,6 +57,34 @@ extern "C" {
  * BENCH, like STATE_EST_THETA_SIGN. */
 #define JOINT_EST_SIGN_2        (+1.0f)
 #define JOINT_EST_SIGN_3        (+1.0f)
+
+/* Rate filter. 1: a constant-velocity Kalman filter per joint, stepped over
+ * each sample's own dt (default). 0: finite difference + the 40 Hz
+ * Butterworth link 1 uses. Compare them with tools/joint_link_sim
+ * (m7_joint_est_test prints both). */
+#ifndef JOINT_EST_KF
+#define JOINT_EST_KF            1
+#endif
+/* Kalman tuning. R: angle noise variance, (1 count)^2 of the 14-bit AS5047P,
+ * which covers its quantisation and noise. Q: white angular-acceleration
+ * noise density, rad^2/s^3; larger follows faster motion with less lag and
+ * more rate noise. P0_RATE: rate variance at (re)start.
+ *
+ * Chain test, 2026-12-12 (rate RMS error on a 1.5 Hz 0.5 rad swing / rate
+ * noise RMS at a steady 4 rad/s):
+ *   Butterworth 40 Hz   0.190 / 0.0072 rad/s
+ *   Kalman Q = 0.3      0.193 / 0.0058
+ *   Kalman Q = 1        0.140 / 0.0096
+ *   Kalman Q = 3        0.104 / 0.0151   <- default: half the lag error
+ *   Kalman Q = 10       0.077 / 0.0236
+ * Retune Q with the real controller: lag versus rate noise into the gains. */
+#ifndef JOINT_EST_KF_R
+#define JOINT_EST_KF_R          1.47e-7f
+#endif
+#ifndef JOINT_EST_KF_Q
+#define JOINT_EST_KF_Q          3.0f
+#endif
+#define JOINT_EST_KF_P0_RATE    100.0f
 
 #define JOINT_EST_STALE_US      10000u  /* older newest sample: not valid */
 #define JOINT_EST_MAX_HOLD_US   5000u   /* never carry forward further */

@@ -34,6 +34,10 @@ static double truth(int j, double t_s)
     double a = fmod(0.3 + 4.0 * t_s + PI, 2 * PI);
     return (a < 0 ? a + 2 * PI : a) - PI;
 }
+static double truth_dot(int j, double t_s)
+{
+    return j == 0 ? 0.5 * 2 * PI * 1.5 * cos(2 * PI * 1.5 * t_s) : 4.0;
+}
 static double wrap(double a) { while (a > PI) a -= 2 * PI; while (a <= -PI) a += 2 * PI; return a; }
 static uint16_t to_raw(double a)
 {
@@ -77,7 +81,7 @@ int main(void)
     JointEst_Init();
 
     double err_now_max = 0, err_raw_max = 0, rate3_err_max = 0, phi_err_max = 0;
-    double rate3_err_sum = 0; int rate3_n = 0;
+    double rate3_err_sum = 0, rate3_sq = 0, rate2_sq = 0; int rate3_n = 0;
     int was_invalid_in_gap = 0, valid_after_gap = 0, j3_invalid_while_bad = 0, j2_valid_while_bad = 0;
     uint32_t next_frame_k = 0, next_tick = 1000000u + 600u;
     JrForward_t f;
@@ -112,6 +116,8 @@ int main(void)
             err_raw_max   = fmax(err_raw_max, fabs(wrap(e.phi[0] - truth(0, tn))));
             rate3_err_max = fmax(rate3_err_max, fabs(e.phi_dot[1] - 4.0));
             rate3_err_sum += e.phi_dot[1] - 4.0; rate3_n++;
+            rate3_sq += (e.phi_dot[1] - 4.0) * (e.phi_dot[1] - 4.0);
+            { double d = e.phi_dot[0] - truth_dot(0, et); rate2_sq += d * d; }
             CHECK(e.age_us > 900 && e.age_us < 3000, "age %u us", (unsigned)e.age_us);
         }
         if (g_now > 3013000u && g_now < 3015000u && !e.valid[0]) was_invalid_in_gap = 1;
@@ -128,15 +134,20 @@ int main(void)
     printf("joint 2: phi_now vs truth now         max %.5f rad (uncompensated phi: %.5f)\n", err_now_max, err_raw_max);
     printf("joint 3: phi_dot vs 4 rad/s, through the +-pi wrap  mean error %+.5f, max %.4f rad/s\n",
            rate3_err_sum / rate3_n, rate3_err_max);
-    printf("samples %u, missed in the ring %u\n", (unsigned)e.samples, (unsigned)e.missed);
+    printf("joint 2: phi_dot vs true rate (1.5 Hz swing)  rms error %.4f rad/s\n", sqrt(rate2_sq / rate3_n));
+    printf("joint 3: phi_dot noise at constant rate         rms %.4f rad/s\n", sqrt(rate3_sq / rate3_n));
+    printf("samples %u, missed in the ring %u  (filter: %s)\n", (unsigned)e.samples, (unsigned)e.missed,
+           JOINT_EST_KF ? "Kalman" : "Butterworth");
 
     CHECK(phi_err_max < 0.0005, "phi tracks the sample");
     CHECK(err_now_max < 0.25 * err_raw_max && err_now_max < 0.002, "carry-forward removes the radio delay");
-    /* 1 LSB in 1 ms is 0.38 rad/s before the 40 Hz filter: the peak is
-     * quantisation noise. A wrap bug would be thousands of rad/s, and a
-     * bias would show in the mean. */
-    CHECK(rate3_err_max < 0.05, "rate through the wrap: peak");
+    /* 1 count in 1 ms is 0.38 rad/s before filtering, so some rate noise is
+     * quantisation. A wrap bug would be thousands of rad/s, and a bias would
+     * show in the mean. Limits hold for both filters at their defaults. */
+    CHECK(rate3_err_max < 0.1, "rate through the wrap: peak %.4f", rate3_err_max);
+    CHECK(sqrt(rate3_sq / rate3_n) < 0.03, "rate noise at steady speed");
     CHECK(fabs(rate3_err_sum / rate3_n) < 0.005, "rate through the wrap: no bias");
+    CHECK(sqrt(rate2_sq / rate3_n) < 0.25, "rate on the swing");
     CHECK(was_invalid_in_gap, "invalid 10 ms into a radio gap");
     CHECK(valid_after_gap, "valid again after the gap");
     CHECK(j3_invalid_while_bad && j2_valid_while_bad, "a BAD joint 3 does not invalidate joint 2");

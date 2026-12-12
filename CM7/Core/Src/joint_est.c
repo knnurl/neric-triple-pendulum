@@ -43,7 +43,9 @@ static struct {
     uint32_t t_prev;                  /* shared-clock time of phi_prev */
     uint32_t t_good;                  /* time of the newest good sample */
     bool     good;                    /* newest sample of this joint was good */
-    float    vx1, vx2, vy1, vy2;      /* Butterworth delay line */
+    float    vx1, vx2, vy1, vy2;      /* Butterworth delay line (JOINT_EST_KF 0) */
+    float    x0, x1;                  /* Kalman state: angle, rate (JOINT_EST_KF 1) */
+    float    p00, p01, p11;           /* Kalman covariance */
 } s_j[2];
 
 static float s_b0, s_b1, s_b2, s_a1, s_a2;
@@ -58,6 +60,7 @@ static inline float wrap_pi(float a)
 static void filter_reset(int j)
 {
     s_j[j].vx1 = s_j[j].vx2 = s_j[j].vy1 = s_j[j].vy2 = 0.0f;
+    s_j[j].x1 = 0.0f;
     s_j[j].have_prev = false;
     s_est.phi_dot[j] = 0.0f;
 }
@@ -97,6 +100,46 @@ static void take(int j, uint16_t raw, uint32_t t)
     s_j[j].raw_rad = a;
     s_j[j].have_raw = true;
     float phi = wrap_pi(kSign[j] * (a - s_j[j].off));
+
+#if JOINT_EST_KF
+    /* Constant-velocity Kalman filter, stepped over each sample's own dt:
+     * the state lives at the newest sample's time. */
+    if (!s_j[j].have_prev || (t - s_j[j].t_prev) > JOINT_EST_MAX_GAP_US) {
+        s_j[j].x0  = phi;                       /* (re)start from this sample */
+        s_j[j].x1  = 0.0f;
+        s_j[j].p00 = JOINT_EST_KF_R;
+        s_j[j].p01 = 0.0f;
+        s_j[j].p11 = JOINT_EST_KF_P0_RATE;
+    } else {
+        uint32_t dt_us = t - s_j[j].t_prev;
+        if (dt_us == 0u) return;                /* same instant: nothing new */
+        const float dt = (float)dt_us * 1e-6f;
+        const float q  = JOINT_EST_KF_Q;
+        /* predict */
+        float x0  = s_j[j].x0 + s_j[j].x1 * dt;
+        float p00 = s_j[j].p00 + dt * (2.0f * s_j[j].p01 + dt * s_j[j].p11)
+                  + q * dt * dt * dt * (1.0f / 3.0f);
+        float p01 = s_j[j].p01 + dt * s_j[j].p11 + q * dt * dt * 0.5f;
+        float p11 = s_j[j].p11 + q * dt;
+        /* update with this angle (innovation wrapped: the joint turns freely) */
+        float y  = wrap_pi(phi - x0);
+        float sv = 1.0f / (p00 + JOINT_EST_KF_R);
+        float k0 = p00 * sv, k1 = p01 * sv;
+        s_j[j].x0  = wrap_pi(x0 + k0 * y);
+        s_j[j].x1  = s_j[j].x1 + k1 * y;
+        s_j[j].p00 = (1.0f - k0) * p00;
+        s_j[j].p01 = (1.0f - k0) * p01;
+        s_j[j].p11 = p11 - k1 * p01;
+    }
+    s_j[j].have_prev = true;
+    s_j[j].t_prev    = t;
+    s_j[j].t_good    = t;
+    s_j[j].good      = true;
+    s_est.phi[j]     = s_j[j].x0;
+    s_est.phi_dot[j] = s_j[j].x1;
+    s_est.weak[j]    = (raw & JR_RAW_WEAK) != 0u;
+    return;
+#endif
 
     if (s_j[j].have_prev) {
         uint32_t dt_us = t - s_j[j].t_prev;
@@ -154,6 +197,7 @@ void JointEst_Tick(void)
 
     uint32_t now = SharedClock_Us();
     s_est.age_us = s_have_any ? now - s_est.t_us : 0u;
+    g_shared.joint_age_us = (uint16_t)(s_est.age_us > 0xFFFFu ? 0xFFFFu : s_est.age_us);
     for (int j = 0; j < 2; j++) {
         uint32_t age = now - s_j[j].t_good;
         bool valid = s_j[j].good && (age < JOINT_EST_STALE_US);
@@ -165,6 +209,8 @@ void JointEst_Tick(void)
             s_est.phi_now[j] = s_est.phi[j];
         }
     }
+    g_shared.joint_valid = (uint8_t)((s_est.valid[0] ? 1u : 0u) | (s_est.valid[1] ? 2u : 0u)
+                                     | (s_est.zeroed ? 4u : 0u));
 }
 
 void JointEst_ZeroStraight(void)
