@@ -6,23 +6,22 @@ Board-specific bring-up notes for the **Waveshare ESP32-S3-Touch-LCD-4.3**
 
 ---
 
-## ⚠️ Two facts that change the bring-up approach
+## Status (2026-12-12)
 
-1. **Backlight, LCD-reset and touch-reset are NOT plain GPIOs — they hang off
-   an on-board CH422G I²C I/O expander.** Our hand-written
-   [src/display_drv.cpp](src/display_drv.cpp) never initialises the CH422G, so
-   the backlight would never switch on and touch would never leave reset →
-   **black screen.** Waveshare's demo creates an `ESP_IOExpander_CH422G` and
-   drives TP_RST / LCD_RST high and LCD_BL on *before* the panel works.
-2. **`platformio.ini`'s `espressif32@^6.6.0` pulls Arduino-ESP32 core 2.0.x —
-   too old.** The Waveshare display stack needs core **≥ 3.0.6** (the FAQ's
-   `esp_memory_utils.h` compile error is exactly this).
+The two problems this guide was written around are now fixed in the
+PlatformIO firmware, in both `ESP32_Display` and `ESP32_Display_JointRx`:
 
-**Therefore: for first bring-up use the Arduino IDE + Waveshare's own demo**
-(which sets up the CH422G + RGB panel + GT911 correctly), get the screen alive,
-then drop our UI files onto that known-good skeleton. Don't fight the
-from-scratch PlatformIO driver. The PlatformIO route can be revisited later
-once the exact pin map is confirmed from the schematic.
+1. **Backlight, LCD reset and touch reset are CH422G expander outputs, not
+   GPIOs.** `display_drv.cpp` now drives them: EXIO1 TP_RST, EXIO2 DISP,
+   EXIO3 LCD_RST, EXIO4 SD_CS, EXIO5 USB_SEL. Before, the CH422G was never
+   set up, so the screen would have stayed black. The RGB pin map is also
+   corrected from the schematic: R1 is GPIO2, not GPIO9.
+2. **Core 3.x.** `platformio.ini` now pins pioarduino 53.03.13 (Arduino-ESP32
+   3.1.3).
+
+Both projects build. **Neither has run on the board yet.** If the screen
+stays dark, use the Arduino IDE route below (Steps 2 to 5) to prove the
+hardware with Waveshare's demo first.
 
 ---
 
@@ -102,7 +101,7 @@ ours (keep their init + LVGL mutex):
 #include "uart_link.h"
 
 // ... after their IO-expander + panel + touch + lvgl init ...
-UartLink_Begin(UART_RX_PIN, UART_TX_PIN);   // pins per Step 6
+UartLink_Begin(UART_RX_PIN, UART_TX_PIN);   // RX 6, TX 43: see Step 6
 lvgl_port_lock(-1);                          // their mutex helper
 Ui_Init();
 lvgl_port_unlock();
@@ -118,24 +117,21 @@ be a trivial signature fix.
 
 ---
 
-## Step 6 — UART link to the STM32 (one thing to verify)
+## Step 6 — Link to the STM32: no UART header, one soldered wire
 
-Use the board's dedicated **UART PH2.0 header** (the one `05_UART_Test`
-exercises) to reach the STM32 — it's independent of the CH343 download/log
-port. **The header's exact GPIO numbers are in the
-[schematic PDF](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4.3/manual/ESP32-S3-Touch-LCD-4.3-Sch.pdf)**
-— find its TX/RX and pass them to `UartLink_Begin(rx, tx)`. (The old README's
-GPIO15/16 was a guess; the dedicated header is the correct, RGB-safe choice.)
+Checked against the schematic (ESP32-S3-LCD-4.3) on 2026-12-12. This replaces
+the earlier advice to use a "UART PH2.0 header", which doesn't exist:
 
-STM32 side is unchanged:
+- **No UART header.** The PH2.0 headers are Sensor AD (GPIO6), I2C (GPIO8/9
+  through a level shifter), CAN (TJA1051) and RS485 (SP3485).
+- **`05_UART_Test` uses the "UART" USB-C port.** That's the CH343 chip on
+  GPIO43 (through R97, 499 ohm) and GPIO44, which the CH343 drives.
+- **GPIO15/16 are the RS485 port.** It has automatic direction switching,
+  so only half-duplex A/B comes out.
 
-| ESP32 UART header | STM32 pin | Function |
-|---|---|---|
-| TX | PD6 (USART2_RX) | ESP → STM32 commands |
-| RX | PD5 (USART2_TX) | STM32 → ESP telemetry |
-| GND | GND | common (mandatory) |
-
-3.3 V both sides, no level shifter, 921600 8N1.
+The firmware uses **TX = GPIO43**, tapped with a wire on R97's CH343-side pad
+to PD6, and **RX = GPIO6** on Sensor AD pin 3, fed from PD5 through 1 k. The
+full table and notes are in README.md, "Wiring to STM32".
 
 ---
 

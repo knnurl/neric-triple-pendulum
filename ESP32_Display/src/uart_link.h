@@ -14,6 +14,8 @@
 #pragma once
 
 #include <stdint.h>
+#include <sys/cdefs.h>   /* newlib maps _Static_assert to static_assert in C++;
+                            esp_link_proto.h needs it and must stay as the STM32's */
 #include "esp_link_proto.h"
 
 #ifdef __cplusplus

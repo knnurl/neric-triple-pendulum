@@ -29,15 +29,40 @@ enabled in [include/lv_conf.h](include/lv_conf.h).
 
 ## Wiring to STM32
 
-| ESP32 pin | STM32 pin | Function |
+This board has no free UART header (Waveshare ESP32-S3-Touch-LCD-4.3,
+WAV-25948; schematic checked 2026-12-12). GPIO15/16 drive the RS485 port and
+GPIO43/44 go to the CH343 USB-serial chip. So the link uses the ESP32's own
+TX pin, tapped with **one soldered wire**, and the one free GPIO on a
+connector for RX:
+
+| Display | | STM32 (Nucleo) |
 |---|---|---|
-| **GPIO15** (TX) | **PD6** (USART2_RX) | ESP→STM32 commands |
-| **GPIO16** (RX) | **PD5** (USART2_TX) | STM32→ESP telemetry |
-| GND | GND | Common (mandatory) |
+| **TX = GPIO43**: wire soldered to **R97** (499 ohm), on the pad that goes to the CH343 | → | **PD6** (USART2_RX) |
+| **RX = GPIO6**: Sensor AD header **J6 pin 3** ("AD") | ← **1 k** in series ← | **PD5** (USART2_TX) |
+| GND: **J6 pin 2** | | GND |
 
-**Both sides 3.3 V — no level shifter.** 921 600 baud, 8-N-1.
+Leave J6 pin 1 (3V3) unconnected. 921 600 baud, 8-N-1, 3.3 V on both sides,
+no level shifter.
 
-**Do not** use GPIO 17/18 — those are LCD blue-data pins on this board.
+- **Finding R97:** it sits between the module's TXD0 pin (pin 37) and
+  CH343P pin 5. A meter shows which pad is which. Either pad would work
+  electrically, because the STM32 only listens on it. On the CH343 side, R97
+  stays in series and protects GPIO43.
+- **Why it's safe:** the soldered wire only feeds an STM32 input, so nothing
+  ever drives against GPIO43. Flashing and logging through the "UART" USB-C
+  port still work with the STM32 attached. A PC on that port also sees the
+  display's TX traffic, which is harmless.
+- **The 1 k resistor** on PD5 to GPIO6 stops the STM32 powering the display
+  through GPIO6's protection diode while the display is off. At 921 600 baud
+  it costs nothing.
+- **Boot text:** at every reset the ESP32's ROM prints its boot text on
+  GPIO43 at 115 200 baud, which the STM32 sees as framing errors. The M4
+  restarts its DMA reception after any UART error (`EspLink_OnRxErrorISR`,
+  added 2026-12-12). Before that fix, one error left it deaf until reset.
+- **Ground loop:** this link joins the two grounds. Don't also plug the
+  display into the PC while the motor is armed: the same rule as the ST-Link.
+
+**Do not** use GPIO 17/18: those are LCD blue-data pins on this board.
 
 ## The physical fader (manual-balance demo)
 
@@ -78,7 +103,8 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
-First build installs LVGL 8.3 and `esp_lcd_touch_gt911` via `platformio.ini`.
+First build installs LVGL 8.4. Espressif's GT911 touch driver is vendored in
+`lib/` (copied from the Waveshare ESP-IDF demo, Apache-2.0).
 
 ## Files
 
@@ -91,7 +117,7 @@ ESP32_Display/
 └── src/
     ├── main.cpp         # boot, LVGL tick, calls into display_drv + UI
     ├── display_drv.cpp  # esp_lcd_panel_rgb + esp_lcd_touch_gt911 glue
-    ├── display_drv.h    # LCD/touch pin map (verify against your board rev!)
+    ├── display_drv.h    # LCD/touch/CH422G pin map (from the board schematic)
     ├── uart_link.cpp    # UART parser + TX helpers (mirror of M4's esp_link.c)
     ├── uart_link.h
     ├── ui.cpp           # professional 3-page LVGL kiosk UI (LIVE/CHALLENGE/EXPERT)
@@ -107,24 +133,27 @@ removed index search). The M4 side (`CM4/Core/Src/esp_link.c`) handles
 `ZERO_UPRIGHT` and fills `rail_state`. **Reflash both the STM32 M4 and the
 ESP32** after pulling this — the wire layout changed.
 
-## What might need tweaking on your board
+## Display bring-up (fixed 2026-12-12, not yet run on the board)
 
-The Waveshare board has multiple revisions; LCD pin numbers can shift.
-Verify the pins defined at the top of [src/display_drv.h](src/display_drv.h)
-against your **specific** board's schematic. If the display shows
-scrambled colours or doesn't init, the RGB data pin mapping is wrong.
+Built with `pio run` on pioarduino 53.03.13 (Arduino-ESP32 3.1.3). Not yet
+flashed. What changed, all from the board schematic and Waveshare's ESP-IDF
+demo `08_lvgl_Porting`:
 
-Timings (porch / pulse-width) are typical defaults. If the image looks
-shifted or torn, look up the panel's datasheet timings on Waveshare's
-wiki and update `panel_config.timings.*` in `Display_Init()`.
+- **RGB pins:** R1 is GPIO2. The old map had GPIO9, which is the touch I2C
+  clock.
+- **CH422G expander:** backlight (EXIO2), LCD reset (EXIO3) and touch reset
+  (EXIO1) are expander outputs, not GPIOs. `Display_Init()` now sets them up.
+  It keeps SD_CS (EXIO4) high, and USB_SEL (EXIO5) low so the USB-C "USB"
+  port stays the log port.
+- **GT911 address:** the touch controller is reset with INT (GPIO4) held low,
+  which selects address 0x5D. The driver polls it.
+- **Panel:** the demo's timings (16 MHz pixel clock, porches 4/8/8, pixel
+  clock active-low) and its 10-line bounce buffers.
+- **Numbers:** `LV_SPRINTF_USE_FLOAT 1` in `lv_conf.h`. Without it every
+  `%.1f` label printed a literal "f".
 
-The GT911 touch I2C address can be either **0x14** or **0x5D** depending
-on the state of `INT` and `RST` pins at boot. If touch doesn't respond,
-flip `TOUCH_I2C_ADDR` in `display_drv.h`.
-
-Backlight pin: on some board revs the BL is direct-drive on a GPIO, on
-others it's behind a PCA9554 I/O expander. If the screen is black but
-the boot serial says "Display init OK", check `LCD_PIN_BL` vs your rev.
+If the screen stays dark or the colours are scrambled, use FIRST_USE.md's
+Arduino IDE route to confirm the hardware first.
 
 ## Versioning
 

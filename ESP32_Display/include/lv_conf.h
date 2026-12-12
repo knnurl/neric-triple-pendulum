@@ -30,6 +30,11 @@
 #define LV_LOG_PRINTF        1
 #define LV_LOG_LEVEL         LV_LOG_LEVEL_WARN
 
+/* The UI prints floats with lv_label_set_text_fmt("%.1f"). Left at the
+ * default 0, LVGL's printf has no %f: it prints a literal "f" and the
+ * arguments after it come out wrong. */
+#define LV_SPRINTF_USE_FLOAT 1
+
 /* Widgets we use */
 #define LV_USE_LABEL         1
 #define LV_USE_BTN           1

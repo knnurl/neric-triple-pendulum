@@ -22,6 +22,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <sys/cdefs.h>   /* see uart_link.h */
 #include "esp_link_proto.h"
 
 #ifdef __cplusplus

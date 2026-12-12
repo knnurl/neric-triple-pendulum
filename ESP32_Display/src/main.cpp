@@ -6,11 +6,15 @@
  *      2. LVGL UI (ui.cpp)
  *      3. Waveshare RGB panel + GT911 touch (display_drv.cpp)
  *
- *  Wiring to STM32 (NOT default Arduino RX/TX — those would conflict
- *  with LCD data lines!):
- *      ESP32 GPIO15 (TX) -> STM32 PD6 (USART2_RX)
- *      ESP32 GPIO16 (RX) <- STM32 PD5 (USART2_TX)
- *      GND <-> GND
+ *  Wiring to STM32 (README.md, "Wiring to STM32"). This board has no free
+ *  UART header, so:
+ *      ESP32 TX = GPIO43 (UART0 TX pin, through R97 499R to the CH343)
+ *          -> wire soldered on R97, the CH343 side -> STM32 PD6 (USART2_RX)
+ *      ESP32 RX = GPIO6 (Sensor AD header J6 pin 3)
+ *          <- 1k series resistor <- STM32 PD5 (USART2_TX)
+ *      GND: J6 pin 2 <-> STM32 GND
+ *  The soldered wire only listens, so flashing through the "UART" USB-C
+ *  port still works with the STM32 attached.
  *
  *  IMPORTANT: GPIO 17 and GPIO 18 on this board are LCD blue-data pins.
  *  Do NOT change UART pins back to "default" 17/18 — the display will
@@ -27,8 +31,8 @@
 /* ============================================================
  *  UART pin assignments to STM32
  * ============================================================ */
-static constexpr int8_t UART_RX_PIN = 16;   /* connects to STM32 PD5 (USART2_TX) */
-static constexpr int8_t UART_TX_PIN = 15;   /* connects to STM32 PD6 (USART2_RX) */
+static constexpr int8_t UART_RX_PIN = 6;    /* J6 pin 3 <- STM32 PD5 (USART2_TX) */
+static constexpr int8_t UART_TX_PIN = 43;   /* R97 tap  -> STM32 PD6 (USART2_RX) */
 
 /* ============================================================
  *  setup / loop
@@ -42,7 +46,7 @@ void setup(void)
     /* 1. UART to STM32 first — so we don't lose telemetry frames during
      *    the (slow) display init. The HardwareSerial RX is buffered. */
     UartLink_Begin(UART_RX_PIN, UART_TX_PIN);
-    Serial.println("UART link up (GPIO15 TX / GPIO16 RX, 921600).");
+    Serial.println("UART link up (TX GPIO43 via R97, RX GPIO6 on J6, 921600).");
 
     /* 2. LVGL core */
     lv_init();
