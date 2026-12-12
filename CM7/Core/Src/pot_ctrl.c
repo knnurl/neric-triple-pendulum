@@ -13,6 +13,7 @@
 #include "control_input.h"   /* CTRL_ODRV_CTRL_MODE: torque vs velocity arming */
 #include "rail_limits.h"
 #include "state_est.h"
+#include "joint_est.h"
 #include "balance_ctrl.h"
 #include "swingup_ctrl.h"
 #include "sysid.h"
@@ -273,6 +274,7 @@ void PotCtrl_Tick(void)
             g_shared.cmd_zero_upright = 0u;
             if (s_state == POT_STATE_IDLE || s_state == POT_STATE_EXTERNAL) {
                 StateEst_ZeroUpright();
+                JointEst_ZeroStraight();   /* joints 2 + 3: hold the chain straight */
             }
         }
 

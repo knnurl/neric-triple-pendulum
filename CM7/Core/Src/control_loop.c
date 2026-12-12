@@ -13,6 +13,7 @@
 #include "as5047p.h"
 #include "rail_limits.h"
 #include "state_est.h"
+#include "joint_est.h"
 #include "balance_ctrl.h"
 #include "swingup_ctrl.h"
 #include "sysid.h"
@@ -146,22 +147,30 @@ void ControlLoop_Tick(void)
             float ang[3];
             AS5047P_GetAnglesRad(ang);   /* last validated round */
             g_shared.link_angle_rad[0] = ang[0];
+#if !JOINT_EST_RADIO
             g_shared.link_angle_rad[1] = ang[1];
             g_shared.link_angle_rad[2] = ang[2];
+#endif
         }
 #else
         if (AS5047P_ReadAllBlocking()) {
             float ang[3];
             AS5047P_GetAnglesRad(ang);
             g_shared.link_angle_rad[0] = ang[0];
-            g_shared.link_angle_rad[1] = ang[1];
+#if !JOINT_EST_RADIO
+            g_shared.link_angle_rad[1] = ang[1];   /* radio joints: joint_est.c */
             g_shared.link_angle_rad[2] = ang[2];
+#endif
         }
 #endif
 
         /* --- Step 4: state estimate [x, x_dot, theta, theta_dot] --------
          * Runs at the same 1 kHz cadence, right after the fresh angles. */
         StateEst_Tick();
+
+        /* Joints 2 + 3 from the radio ring (M4 joint_link.c). Also writes
+         * link_angle_rad[1..2] for telemetry. */
+        JointEst_Tick();
     }
 
     /* --- ODrive link supervision & CAN TX -------------------------------- *

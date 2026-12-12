@@ -28,6 +28,7 @@
 #include "as5047p.h"
 #include "rail_limits.h"
 #include "state_est.h"
+#include "joint_est.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -216,6 +217,10 @@ int main(void)
    * flowing on the first 1 kHz control-loop tick; theta needs a Zero θ
    * (upright capture) each boot before balance can arm. */
   StateEst_Init();
+
+  /* Joints 2 + 3 from the radio: rate filter, shared TIM5 clock (copies
+   * TIM7's 1 MHz prescaler, so after MX_TIM7_Init), ring read index. */
+  JointEst_Init();
 
   /* Button/pot/LED GPIO + state machine init. ADC1 already inited by
    * MX_ADC1_Init above. pot_ctrl owns PC13 (button), PA3 (pot via ADC1),

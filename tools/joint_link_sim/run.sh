@@ -30,6 +30,11 @@ CC=${CC:-"$(dirname "$CXX")/clang.exe"}
 "$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
     m4_joint_test.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_test.exe
 $OUT/m4_joint_test.exe
+# The STM32 side end to end: real M4 handler into the real M7 estimator (CM7 joint_est.c).
+"$CC" -std=c11 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -DJOINT_LINK_HOST_TEST -DJOINT_EST_HOST_TEST \
+    -I$R/Common/Inc -I$R/CM4/Core/Inc -I$R/CM7/Core/Inc m7_joint_est_test.c \
+    $R/CM4/Core/Src/joint_link.c $R/CM7/Core/Src/joint_est.c -o $OUT/m7_joint_est_test.exe
+$OUT/m7_joint_est_test.exe
 set +e
 
 rm -f $OUT/display.json $OUT/stm32.json

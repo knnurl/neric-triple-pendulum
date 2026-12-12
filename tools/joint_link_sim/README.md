@@ -46,6 +46,20 @@ It checks:
 - node restarts and rejected frames;
 - the ring wrap and the clock wrap.
 
+**STM32 chain test.** `m7_joint_est_test.c` feeds frames through the real M4
+handler into the real M7 estimator (`CM7/Core/Src/joint_est.c`). The node
+samples every 1 ms with jitter and the M7 ticks on its own phase. Motion:
+joint 2 swings as a 1.5 Hz sine; joint 3 turns steadily and wraps past ±π.
+Results on 2026-12-12:
+- **Angle at the sample time:** within half a count, 0.00019 rad.
+- **Delay compensation:** `phi_now` is within 0.0007 rad of the true angle
+  at the tick, against 0.0079 rad without the carry-forward.
+- **Rate through the wrap:** no bias; quantisation noise peaks at 0.02 rad/s.
+- **Faults:** invalid 10 ms into a radio gap and valid again after it. A
+  faulty joint 3 doesn't invalidate joint 2.
+- **M7 stall:** a skipped stretch of ticks shows up as missed samples.
+- **Zeroing:** after Zero θ, `phi` reads the change from the zeroed pose.
+
 **What it checks**
 
 The harness compares the display's counters with what the radio actually did:
