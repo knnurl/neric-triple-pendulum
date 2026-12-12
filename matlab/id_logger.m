@@ -26,10 +26,6 @@ STM32_IP   = '192.168.1.10';
 TX_PORT    = 5005;                       % matlab_rx.c command port
 LOG_PORT   = 5007;                       % idlog_tx.c stream port
 CMD_MAGIC  = uint32(hex2dec('44434D50'));    % 'PCMD'
-LOG_MAGIC  = uint32(hex2dec('474C4449'));    % 'IDLG'
-LOOP_HZ    = 5000;                       % M7 tick rate (sample.tick units)
-SAMPLE_B   = 24;                         % bytes per wire sample
-HDR_B      = 12;                         % bytes per packet header
 
 TYPES = struct('free', 0, 'chirp', 1, 'prbs', 2, 'step', 3);
 
@@ -96,14 +92,10 @@ while toc(t0) < capture_s
     if n > 0
         dg = read(u_log, n, "uint8");
         for k = 1:numel(dg)
-            b = uint8(dg(k).Data(:))';
-            if numel(b) < HDR_B, continue; end
-            if typecast(b(1:4), 'uint32') ~= LOG_MAGIC, continue; end
-            ns = double(typecast(b(9:10), 'uint16'));
-            drops = double(typecast(b(11:12), 'uint16'));    % latest wins
-            need = HDR_B + ns * SAMPLE_B;
-            if numel(b) < need, continue; end
-            raw{end+1} = b(HDR_B+1 : need); %#ok<AGROW>
+            [bytes, dr] = idlog_parse(dg(k).Data);   % shared with pendulum_panel.m
+            if dr < 0, continue; end
+            drops = dr;                               % latest wins
+            raw{end+1} = bytes; %#ok<AGROW>
         end
     else
         pause(0.005);
@@ -118,24 +110,11 @@ if isempty(raw)
 end
 
 %% ---- Parse --------------------------------------------------------------
-blob = [raw{:}];
-ns   = floor(numel(blob) / SAMPLE_B);
-blob = reshape(blob(1 : ns*SAMPLE_B), SAMPLE_B, ns);
-
-tick      = typecast(reshape(blob(1:4,  :), 1, []), 'uint32')';
-theta     = double(typecast(reshape(blob(5:8,  :), 1, []), 'single'))';
-theta_dot = double(typecast(reshape(blob(9:12, :), 1, []), 'single'))';
-x         = double(typecast(reshape(blob(13:16,:), 1, []), 'single'))';
-x_dot     = double(typecast(reshape(blob(17:20,:), 1, []), 'single'))';
-u         = double(typecast(reshape(blob(21:24,:), 1, []), 'single'))';
-
-t = (double(tick) - double(tick(1))) / LOOP_HZ;
-
-data = struct('t', t, 'theta', theta, 'theta_dot', theta_dot, ...
-              'x', x, 'x_dot', x_dot, 'u', u, ...
-              'meta', struct('action', char(action), 'amp', a.amp, ...
-                             'dur', a.dur, 'f0', a.f0, 'f1', a.f1, ...
-                             'drops', drops, 'captured', datetime('now')));
+data = idlog_to_data([raw{:}], ...                % shared with pendulum_panel.m
+              struct('action', char(action), 'amp', a.amp, ...
+                     'dur', a.dur, 'f0', a.f0, 'f1', a.f1, ...
+                     'drops', drops, 'captured', datetime('now')));
+ns = numel(data.t); t = data.t; theta = data.theta; x = data.x; x_dot = data.x_dot; u = data.u;
 
 %% ---- Save + quick look --------------------------------------------------
 fname = sprintf('id_%s_%s.mat', char(action), ...
