@@ -55,6 +55,8 @@ static uint32_t s_crc_err   = 0u;
 static uint32_t s_len_err   = 0u;
 static uint32_t s_type_err  = 0u;
 static uint32_t s_range_err = 0u;
+static uint32_t s_uart_err  = 0u;   /* framing/noise/overrun: RX restarted */
+static volatile uint8_t s_rx_restart = 0u;
 
 /* ========================================================================
  *  Helpers
@@ -350,17 +352,32 @@ void EspLink_OnTxCpltISR(void)
     s_tx_busy = 0u;
 }
 
+/* Any framing, noise or overrun error aborts a DMA reception in the H7 HAL
+ * ("any error occurs in DMA mode reception" is blocking, stm32h7xx_hal_uart.c).
+ * Without a restart the link stays deaf until reset. It happens at every
+ * display reset: the ESP32 ROM prints its boot text on this line at 115200.
+ * The RX task restarts reception; here we only flag it and wake the task. */
+void EspLink_OnRxErrorISR(void)
+{
+    BaseType_t hpw = pdFALSE;
+    s_uart_err++;
+    s_rx_restart = 1u;
+    if (s_rx_task_handle) {
+        vTaskNotifyGiveFromISR(s_rx_task_handle, &hpw);
+        portYIELD_FROM_ISR(hpw);
+    }
+}
+
 /* ========================================================================
  *  Init + tasks
  * ===================================================================== */
 
-void EspLink_Init(void)
+/* (Re)start reception: empty ring, fresh parser, DMA from index 0. */
+static void rx_start(void)
 {
     parser_reset();
     s_rx_dma_head_last = 0u;
     s_rx_parser_tail   = 0u;
-    s_tx_busy          = 0u;
-    s_tx_seq           = 0u;
 
     /* Start DMA RX into circular buffer with idle-line detection. The HAL
      * call configures both half-transfer + transfer-complete + idle-line
@@ -371,6 +388,13 @@ void EspLink_Init(void)
      * interrupt which we don't strictly need. Disabling it cuts noise but is
      * harmless either way. Comment out the next line if you'd rather keep it. */
     __HAL_DMA_DISABLE_IT(huart2.hdmarx, DMA_IT_HT);
+}
+
+void EspLink_Init(void)
+{
+    s_tx_busy          = 0u;
+    s_tx_seq           = 0u;
+    rx_start();
 }
 
 void EspLink_RxTask(void *argument)
@@ -385,6 +409,11 @@ void EspLink_RxTask(void *argument)
          * unblock periodically so a slow-trickling stream still gets parsed
          * (~50 ms is plenty given DMA buffer holds 512 B). */
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+        if (s_rx_restart) {
+            s_rx_restart = 0u;
+            rx_start();                 /* fresh ring, parser and DMA */
+            continue;
+        }
         parser_drain();
     }
 }

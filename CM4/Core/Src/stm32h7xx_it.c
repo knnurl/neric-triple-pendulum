@@ -267,4 +267,13 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 
+/* Restart the display link's DMA reception after a framing/noise/overrun
+ * error (the HAL aborts it; see EspLink_OnRxErrorISR). */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if (huart->Instance == USART2) {
+        EspLink_OnRxErrorISR();
+    }
+}
+
 /* USER CODE END 1 */

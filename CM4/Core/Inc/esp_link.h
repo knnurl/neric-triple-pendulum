@@ -55,6 +55,7 @@ void EspLink_Init(void);
  * normally called by user code. */
 void EspLink_OnRxIdleOrCpltISR(uint16_t bytes_in_dma);  /* HAL_UARTEx_RxEventCallback */
 void EspLink_OnTxCpltISR(void);                          /* HAL_UART_TxCpltCallback */
+void EspLink_OnRxErrorISR(void);                         /* HAL_UART_ErrorCallback */
 
 #ifdef __cplusplus
 }
