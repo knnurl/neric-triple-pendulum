@@ -5,11 +5,11 @@ connection to this script. It behaves like the M4 (CM4/Core/Src/esp_link.c):
   - sends 50 Hz telemetry frames (type 0x10, EspTelemetry_t)
   - parses every frame byte by byte like the M4 (sync, type, len, CRC-8 Maxim)
   - ACKs the command types the M4 knows
-  --m4 current : today's M4. Unknown types, including 0x30 JOINTS, get a BAD_TYPE
+  --m4 current : an M4 without that handler. Unknown types, including 0x30, get a BAD_TYPE
                  ACK. Models the M4's single TX buffer (a frame is dropped if the
                  previous one is still on the wire at 921600 baud) to measure
                  what 1 kHz joint frames would cost the telemetry.
-  --m4 joints  : the M4 we need. 0x30 is accepted silently; every sample's time is
+  --m4 joints  : the M4 with the 0x30 handler (joint_link.c): accepted silently; every sample's time is
                  rebuilt from the frame's arrival, fwd_us and age_us, and checked
                  against the motion the harness's simulated sensors follow
                  (joint 2: 150 + 100 sin(pi t) deg, joint 3: 4 rev/s, t = host QPC s).

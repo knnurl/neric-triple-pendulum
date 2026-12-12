@@ -37,6 +37,15 @@ whether sample times depend on the two clocks agreeing.
 | 17 s | a duplicate packet |
 | 3 s | 10 UI commands sent while frames are being forwarded |
 
+**M4 handler unit test.** `run.sh` first builds `m4_joint_test.c` against the
+real `CM4/Core/Src/joint_link.c`, the M4's frame 0x30 handler, and runs it.
+It checks:
+- the sample-time arithmetic;
+- samples recovered from the repeats, and the ones counted lost;
+- duplicates and late copies;
+- node restarts and rejected frames;
+- the ring wrap and the clock wrap.
+
 **What it checks**
 
 The harness compares the display's counters with what the radio actually did:

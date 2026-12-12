@@ -17,7 +17,8 @@
  *   - M4 writes:  setpoint, lqr_gain_delta[], command_mode, command_seq,
  *                 ctrl_src, cmd_set_mode, cmd_clear_errors, cmd_home,
  *                 cmd_zero_upright, cmd_sysid, sysid_* params, idlog_tail,
- *                 m4_fault_flags, hardfault_log fields (D3, separate region)
+ *                 m4_fault_flags, hardfault_log fields (D3, separate region),
+ *                 joint_* (joints 2 + 3 ring, joint_link.c)
  *   (cmd_* request flags are the one sanctioned exception: M4 sets to 1,
  *    M7 clears to 0 on consumption — a handshake, not a shared counter.)
  *
@@ -58,6 +59,10 @@ extern "C" {
 /* ---- High-rate ID/balance log ring size (see idlog[] below) ------------- *
  * 128 samples at 1 kHz = 128 ms of buffering; M4 drains every 10 ms.        */
 #define IDLOG_RING_LEN       128u
+
+/* ---- Joints 2 + 3 sample ring (see joint_ring[] below) ------------------ *
+ * 16 samples at 1 kHz = 16 ms: the M7 reads it every few loop ticks.        */
+#define JOINT_RING_LEN       16u
 
 /* ---- Controller mode ----------------------------------------------------
  *  Existing LQR modes (set by M4 or LQR application in Step 4):
@@ -246,6 +251,29 @@ typedef struct {
     volatile uint16_t sdo_resp_endpoint; /* M7: endpoint answered (GET_VERSION: hw major<<8 | minor) */
     volatile uint8_t  sdo_resp_status;   /* M7: SDO_ST_* (odrive.h) */
     volatile uint8_t  _pad_e;
+
+    /* --- Joints 2 + 3 from the link 2 radio node (appended 2026-12-12; no
+     *     offset above moves). The display ESP32 forwards each radio packet
+     *     as esp_link frame 0x30; the M4 (joint_link.c) publishes every new
+     *     sample, oldest first: entry at joint_ring[head % JOINT_RING_LEN],
+     *     __DMB(), then joint_head++. The ring overwrites: the M7 keeps its
+     *     own read index and has missed samples if
+     *     joint_head - its_index > JOINT_RING_LEN.
+     *     t_us is SharedClock_Us() (TIM5, 1 MHz, shared_clock.h) at the moment
+     *     the node took the sample, as estimated in joint_link.c. ---------- */
+    volatile uint32_t joint_head;        /* M4: samples published (free-running) */
+    volatile uint32_t joint_frames;      /* M4: 0x30 frames accepted */
+    volatile uint32_t joint_lost;        /* M4: samples missing even after the repeats */
+    volatile uint32_t joint_bad;         /* M4: 0x30 frames rejected (length/magic/version) */
+    volatile uint32_t joint_restarts;    /* M4: node sequence went backwards (node reset) */
+    struct {
+        volatile uint32_t idx;           /* node's sample index */
+        volatile uint32_t t_us;          /* SharedClock_Us() when the node sampled it */
+        volatile uint16_t raw[2];        /* joint 2, joint 3: JR_RAW_* words
+                                            (14-bit angle + WEAK/BAD flags) */
+        volatile uint8_t  diag[2];       /* JR_DIAG_* from the packet that delivered it */
+        volatile uint8_t  agc[2];        /* AS5047P AGC, same packet */
+    } joint_ring[JOINT_RING_LEN];        /* 16 B x 16 = 256 B */
 
 } SharedState_t;
 

@@ -35,6 +35,8 @@ extern "C" {
 /* RX ring buffer size. Big enough for two max-length frames back to back.
  * DMA writes circularly; the parser drains. */
 #define ESPLINK_RX_RING_SIZE      512u
+/* One byte on the wire (start + 8 data + stop) at ESPLINK_BAUD, in ns. */
+#define ESPLINK_BYTE_NS           ((uint32_t)((10ull * 1000000000ull + ESPLINK_BAUD / 2u) / ESPLINK_BAUD))
 
 /* Bounds checks for incoming commands. Sane-value gates before any write
  * to g_shared. Values outside these limits raise ESPLINK_ACK_OUT_OF_RANGE. */

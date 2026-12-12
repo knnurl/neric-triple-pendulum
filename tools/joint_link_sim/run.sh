@@ -2,7 +2,7 @@
 # Joint link simulation: builds the real node and display sources for the PC and
 # runs them against the simulated STM32 (tools/esp_link_sim.py).
 #   tools/joint_link_sim/run.sh            # 20 s, M4 with a JOINTS handler: the checks
-#   tools/joint_link_sim/run.sh current    # 8 s, today's M4: what 1 kHz forwards cost
+#   tools/joint_link_sim/run.sh current    # 8 s, an M4 without the 0x30 handler: what it cost
 # Needs Windows, LLVM clang++ and Python 3. Writes to tools/joint_link_sim/build/.
 set -u
 cd "$(dirname "$0")"
@@ -24,6 +24,12 @@ set -e
 "$CXX" $F -I$R/ESP32_Display_JointRx/include -c sim_platform.cpp -o $OUT/sim_platform.o
 "$CXX" $OUT/node_main.o $OUT/as5047p.o $OUT/joint_rx.o $OUT/uart_link.o $OUT/sim_platform.o \
     -o $OUT/joint_link_sim.exe -lws2_32 -lwinmm
+
+# The M4's frame 0x30 handler (CM4/Core/Src/joint_link.c), unit-tested on its own.
+CC=${CC:-"$(dirname "$CXX")/clang.exe"}
+"$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
+    m4_joint_test.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_test.exe
+$OUT/m4_joint_test.exe
 set +e
 
 rm -f $OUT/display.json $OUT/stm32.json
