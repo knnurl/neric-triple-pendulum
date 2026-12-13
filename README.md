@@ -55,9 +55,9 @@ Balancing one pendulum is a textbook exercise. What this project is actually abo
 
 ![Boards and data flow](docs/img/system_simple.svg)
 
-**The M7 owns everything that must not miss a deadline.** A 5 kHz timer interrupt reads the pendulum encoders, estimates the state `[cart position, cart velocity, angle, angular velocity]`, runs the controller, and streams a command to the motor over CAN. That same command stream doubles as the motor's watchdog feed: if the M7 ever stops, the motor stops.
+**The M7 owns everything that must not miss a deadline.** A 5 kHz timer interrupt reads link 1's encoder, takes joints 2 and 3 from the radio samples the M4 has timed, estimates the state (cart position and velocity, each joint's angle and rate), runs the controller (estimator and controller at 1 kHz), and streams a command to the motor over CAN on every tick. That same command stream doubles as the motor's watchdog feed: if the M7 ever stops, the motor stops.
 
-**The M4 owns everything that talks.** Five FreeRTOS tasks handle UDP telemetry to MATLAB (100 Hz), the command channel, a high-rate logging stream for system identification, the UART link to the demo console, and a heartbeat-gated hardware watchdog. It runs **zero** control math.
+**The M4 owns everything that talks.** Six FreeRTOS tasks handle UDP telemetry to MATLAB (100 Hz), the command channel, a high-rate logging stream for system identification, the UART link to the demo console, the UART from the cart receiver that carries joints 2 and 3, and a heartbeat-gated hardware watchdog. It runs **zero** control math.
 
 **They meet in one place.** A single 4 KB struct (`g_shared`) lives in a shared SRAM bank, mapped into both cores. Every field has exactly one writer; commands cross as one-shot handshake flags; the logging ring is single-producer/single-consumer and lock-free. No mutexes on the real-time side, ever.
 
@@ -80,10 +80,11 @@ Gains are **pasted by a human, not streamed**: the running machine has no depend
 | Part | Detail |
 |---|---|
 | **Controller** | NUCLEO-H755ZI-Q, STM32H755 dual-core (Cortex-M7 @ 400 MHz + Cortex-M4 @ 200 MHz). The CubeIDE project targets the STM32H745ZI: same pins and peripherals, the H755 adds hardware crypto, and the firmware runs on it unchanged. |
-| **Motor drive** | ODrive S1, torque/velocity over CANSimple @ 1 Mbps, onboard absolute encoder |
-| **Pendulum encoders** | AS5047P 14-bit magnetic angle sensors (one per link), SPI |
+| **Motor drive** | ODrive S1 (firmware 0.6.11), torque/velocity over CANSimple @ 1 Mbps, onboard absolute encoder; M8325s motor, 36T GT2 belt (72 mm per motor turn), 48 V supply trimmed to about 45 V, 2 Ω brake resistor |
+| **Pendulum encoders** | AS5047P 14-bit magnetic angle sensors, one per joint. Joint 1: SPI to the M7. Joints 2 and 3: read by the joint node on link 2 and sent by radio, so there are no slip rings |
+| **Joint radio** | Two Seeed XIAO ESP32-C3: the joint node on link 2 (1S LiPo, ESP-NOW broadcast at 1 kHz) and the cart receiver next to the Nucleo (UART to USART6 at 2 Mbaud). See [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md) |
 | **Host link** | Ethernet, static IP, UDP to a MATLAB dashboard |
-| **Demo console** | Waveshare ESP32-S3 4.3" touch display over UART, plus a physical fader for the public to try balancing by hand |
+| **Demo console** | Waveshare ESP32-S3-Touch-LCD-4.3 (800×480 touch) on USART2, wired to two pads on the board, plus a physical fader for the public to try balancing by hand |
 | **Rail safety** | End-stop switches (fail-safe wiring) + soft/hard travel limits + foam end stops |
 
 ---
@@ -107,7 +108,7 @@ STM32H755 on the NUCLEO-H755ZI-Q. The Cortex-M7 owns the real-time I/O (encoders
 | Joints 2 + 3 (cart receiver XIAO) | USART6 RX only, 2 Mbaud, DMA1 Stream 2 (set up in `joint_uart.c`, not CubeMX) | RX `PC7` (CN7 pin 11) ← XIAO D6 | M4 |
 | Host dashboard | Ethernet (RMII, LAN8742) | static `192.168.1.10` | M4 |
 
-The three rail switches are wired NC-to-GND with internal pull-ups, so an open contact or a broken wire reads high and is fail-safe. The two **end** switches cut power and latch on contact; the inboard **homing** switch (polled during homing) sets the rail zero. Only link 1's encoder is on SPI (`AS5047P_NUM_ENC` 1): joints 2 and 3 come over the radio, see [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md). Full detail in `docs/STM32_pinout.pdf`; USART6 on `PC7` is newer than that PDF.
+The three rail switches are wired NC-to-GND with internal pull-ups, so an open contact or a broken wire reads high and is fail-safe. The two **end** switches cut power and latch on contact; the inboard **homing** switch (polled during homing) sets the rail zero. Only link 1's encoder is on SPI (`AS5047P_NUM_ENC` 1): joints 2 and 3 come over the radio, see [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md). Full detail in [`docs/STM32_pinout.pdf`](docs/STM32_pinout.pdf) (rev 2026-12-13; its source is `docs/STM32_pinout.html`).
 
 ---
 
@@ -143,14 +144,17 @@ ESP32_Display_JointRx/  the console plus the joints 2 + 3 radio readout
 ESP32C3_JointNode/      link 2 node: reads joints 2 + 3, broadcasts at 1 kHz
 ESP32C3_CartReceiver/   cart receiver: forwards the joints to USART6
 tools/joint_link_sim/   PC simulation and unit tests of the whole joint path
-docs/         STM32 pin-map reference; BRINGUP.md (start-to-finish bring-up); JOINTS_RADIO.md (joints over the radio)
+docs/         STM32_pinout.pdf (+ .html source); img/ board and data-flow diagrams;
+              BRINGUP.md (start-to-finish bring-up); JOINTS_RADIO.md (joints over the radio)
 ```
 
 ---
 
 ## Status
 
-Stage-1 firmware is **complete and continuously compile-checked on both cores**; the project is in **hardware bring-up**. The control chain (estimator, balance, swing-up, system-ID, logging, and the full MATLAB fit/design toolchain) is written and reviewed. First balance is gated on the ordered bench sequence: reflash → encoder wiring → motor configuration → estimator bring-up → identification runs → fitted gains.
+Stage-1 firmware is **complete and continuously compile-checked on both cores**; the project is in **hardware bring-up**. The control chain (estimator, balance, swing-up, system-ID, logging, and the full MATLAB fit/design toolchain) is written and reviewed. The bring-up order, with a pass check for every step, is [docs/BRINGUP.md](docs/BRINGUP.md).
+
+Joints 2 and 3 over the radio (December 2026): the node, the cart receiver, the M4 receive path and the M7 joint estimator are written and pass the PC simulation in `tools/joint_link_sim`. The node has run on the bench (1000 samples/s, no send errors). The cart receiver has not run on hardware yet, and the STM32 firmware with the radio path has not been flashed.
 
 > This is active research hardware. Gains ship at zero and the arm gates refuse by design until identified values exist; a fresh checkout will not, and should not, move a motor.
 
@@ -160,7 +164,7 @@ Stage-1 firmware is **complete and continuously compile-checked on both cores**;
 
 Firmware is developed in **STM32CubeIDE** (dual-core project, configured for the H745 and run on the H755). Peripheral/pin configuration is managed through the `.ioc` (CubeMX); application code lives in the `USER CODE` regions and in the standalone driver/controller modules above.
 
-The MATLAB toolchain (`matlab/`) runs the identification experiments, fits the plant, designs the gains, and hosts the live dashboard. The ESP32 console (`ESP32_Display/`) is a PlatformIO/Arduino LVGL project; see [`ESP32_Display/FIRST_USE.md`](ESP32_Display/FIRST_USE.md) for its bring-up route.
+The MATLAB toolchain (`matlab/`) runs the identification experiments, fits the plant, designs the gains, and hosts the live dashboard. The ESP32 console (`ESP32_Display/`, and `ESP32_Display_JointRx/` with the joint readout) is a PlatformIO/Arduino LVGL project; see [`ESP32_Display/FIRST_USE.md`](ESP32_Display/FIRST_USE.md) for its bring-up route. The joint node and the cart receiver are PlatformIO projects on the same platform (pioarduino 53.03.13, Arduino-ESP32 3.1.3). `tools/joint_link_sim/run.sh` builds and runs the joint-path tests on a PC.
 
 Each firmware module is self-contained and documented at the top of its source file; the shared inter-core contract is defined in [`Common/Inc/shared_state.h`](Common/Inc/shared_state.h).
 

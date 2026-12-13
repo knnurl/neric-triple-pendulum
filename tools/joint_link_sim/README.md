@@ -5,7 +5,7 @@ simulated hardware and a simulated STM32. No boards needed.
 
 ```
 tools/joint_link_sim/run.sh            # 20 s run with all the checks; exit 0 = pass
-tools/joint_link_sim/run.sh current    # 8 s against today's M4, which doesn't know frame type 0x30
+tools/joint_link_sim/run.sh current    # 8 s against an M4 without the 0x30 handler (before 2026-12-12)
 ```
 
 You need Windows, LLVM `clang++` (`CXX=` to override) and Python 3 (`PY=` to

@@ -177,10 +177,10 @@
   <text class="b12" x="1067" y="691">cart x and speed; joint 1 angle and rate</text>
   <rect class="mod" x="1055" y="706" width="290" height="46" rx="5"/>
   <text class="f" x="1067" y="725">*_ctrl.c, sysid.c, cart_brake.c</text>
-  <text class="b12" x="1067" y="743">controllers at 1 kHz, arm gates, aborts</text>
+  <text class="b12" x="1067" y="743">1 kHz; each clamps u; arm gates, aborts</text>
   <rect class="mod" x="1055" y="758" width="290" height="46" rx="5"/>
   <text class="f" x="1067" y="777">control_loop.c</text>
-  <text class="b12" x="1067" y="795">the 5 kHz tick: runs the mode, clamps u</text>
+  <text class="b12" x="1067" y="795">the 5 kHz tick: runs the mode, sends u</text>
   <rect class="mod" x="1055" y="810" width="290" height="46" rx="5"/>
   <text class="f" x="1067" y="829">rail_limits.c, pot_ctrl.c</text>
   <text class="b12" x="1067" y="847">end switch: stop and latch; fader input</text>

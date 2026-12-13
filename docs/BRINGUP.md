@@ -8,7 +8,7 @@ R1 to R3. Details: [JOINTS_RADIO.md](JOINTS_RADIO.md), the board READMEs, and
 
 Boards, links and pins at a glance: [simple diagram](img/system_simple.svg),
 [detailed diagram](img/system_detailed.svg); for printing,
-[simple PDF](img/system_simple.pdf) and [detailed PDF](img/system_detailed.pdf).
+[simple PDF](system_simple.pdf) and [detailed PDF](system_detailed.pdf).
 
 ## Rules for every step
 

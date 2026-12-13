@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    as5047p.h
- * @brief   3x AS5047P 14-bit magnetic angle encoder driver (M7, polled SPI).
+ * @brief   AS5047P 14-bit magnetic angle encoder driver (M7, polled SPI).
  *
  *  The AS5047P shares the AS5048A's SPI framing exactly, so this driver is a
  *  drop-in successor to the previous AS5048A driver (was ma732.[ch]). The
@@ -15,7 +15,9 @@
  *  Resolution (14-bit, 16384 CPR) and the 2*pi/16384 rad scale are identical
  *  to the AS5048A, so nothing downstream (state_est, filters) changes.
  *
- *  All three encoders share SPI1 (SCK PA5, MISO PA6) with one CS line each.
+ *  Up to three encoders can share SPI1 (SCK PA5, MISO PA6), one CS line each.
+ *  AS5047P_NUM_ENC sets how many are read: now 1 (link 1, CS PD14); joints
+ *  2 + 3 come over the radio (joint_est.c).
  *  Reads are sequential: assert CS_n, one polled 16-bit transaction, deassert.
  *  The AS5047P tri-states MISO while its CS is high, so multi-drop works.
  *
@@ -90,7 +92,7 @@ extern "C" {
  * Call from USER CODE 2 in main, after MX_SPI1_Init. */
 void AS5047P_Init(void);
 
-/* Sequential polled read of all 3 encoders (~15 us total at 6.25 MHz).
+/* Sequential polled read of all AS5047P_NUM_ENC encoders (~5 us each at 6.25 MHz).
  * Returns true if all SPI transactions completed; false on HAL error/timeout
  * (sets M7_FAULT_SPI_TIMEOUT, keeps last-known raw values).
  * Frames failing parity, flagged EF, or reading all-zero (dead bus) keep the
