@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680">
+  <style>
+    text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f1f1f; }
+    .title { font-size: 22px; font-weight: 600; }
+    .sub { font-size: 13px; fill: #555; }
+    .h { font-size: 15px; font-weight: 600; }
+    .b { font-size: 13px; }
+    .s { font-size: 12.5px; fill: #555; }
+    .lbl { font-size: 12px; fill: #333; }
+    .esp { fill: #eaf2fb; stroke: #3e6fa6; stroke-width: 1.5; }
+    .mcu { fill: #f5f5f5; stroke: #666; stroke-width: 1.5; }
+    .core { fill: #fff; stroke: #888; stroke-width: 1.2; }
+    .drv { fill: #fcede2; stroke: #b5652b; stroke-width: 1.5; }
+    .sen { fill: #fffbea; stroke: #a08a3a; stroke-width: 1.5; }
+    .pc { fill: #edf5ec; stroke: #4e8a4e; stroke-width: 1.5; }
+    .wire { stroke: #333; stroke-width: 1.8; fill: none; }
+    .radio { stroke: #3e6fa6; stroke-width: 1.8; fill: none; stroke-dasharray: 7 5; }
+  </style>
+  <defs>
+    <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3e6fa6"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="680" fill="#fff"/>
+
+  <text class="title" x="40" y="42">Triple pendulum: boards and data flow</text>
+  <text class="sub" x="40" y="66">Simple view. The detailed view (system_detailed.svg) adds pins, rates, messages and firmware modules.</text>
+
+  <!-- Joint node -->
+  <rect class="esp" x="40" y="95" width="260" height="90" rx="10"/>
+  <text class="h" x="170" y="125" text-anchor="middle">Joint node</text>
+  <text class="b" x="170" y="147" text-anchor="middle">XIAO ESP32-C3 on link 2</text>
+  <text class="s" x="170" y="168" text-anchor="middle">reads joints 2 and 3, 1000 times/s</text>
+
+  <!-- Cart receiver -->
+  <rect class="esp" x="390" y="95" width="210" height="90" rx="10"/>
+  <text class="h" x="495" y="125" text-anchor="middle">Cart receiver</text>
+  <text class="b" x="495" y="147" text-anchor="middle">XIAO ESP32-C3</text>
+  <text class="s" x="495" y="168" text-anchor="middle">passes joints to the STM32</text>
+
+  <!-- radio: node to receiver -->
+  <line class="radio" x1="300" y1="140" x2="388" y2="140" marker-end="url(#ar)"/>
+  <text class="lbl" x="344" y="130" text-anchor="middle">radio</text>
+  <text class="lbl" x="344" y="158" text-anchor="middle">ESP-NOW</text>
+
+  <!-- Display -->
+  <rect class="esp" x="40" y="300" width="260" height="90" rx="10"/>
+  <text class="h" x="170" y="330" text-anchor="middle">Display</text>
+  <text class="b" x="170" y="352" text-anchor="middle">ESP32-S3, 4.3-inch touch</text>
+  <text class="s" x="170" y="373" text-anchor="middle">status, buttons, joint angles</text>
+
+  <!-- radio: node to display -->
+  <line class="radio" x1="170" y1="185" x2="170" y2="298" marker-end="url(#ar)"/>
+  <text class="lbl" x="180" y="238">radio, same</text>
+  <text class="lbl" x="180" y="254">broadcast</text>
+
+  <!-- STM32 -->
+  <rect class="mcu" x="375" y="230" width="500" height="250" rx="12"/>
+  <text class="h" x="858" y="254" text-anchor="end">STM32H755 (Nucleo-H755ZI-Q)</text>
+
+  <rect class="core" x="395" y="270" width="200" height="180" rx="8"/>
+  <text class="h" x="495" y="298" text-anchor="middle">M4 core</text>
+  <text class="s" x="495" y="320" text-anchor="middle">comms</text>
+  <text class="b" x="495" y="346" text-anchor="middle">joints in</text>
+  <text class="b" x="495" y="368" text-anchor="middle">display link</text>
+  <text class="b" x="495" y="390" text-anchor="middle">PC link</text>
+  <text class="b" x="495" y="412" text-anchor="middle">watchdog</text>
+
+  <rect class="core" x="655" y="270" width="200" height="180" rx="8"/>
+  <text class="h" x="755" y="298" text-anchor="middle">M7 core</text>
+  <text class="s" x="755" y="320" text-anchor="middle">control, 5 kHz loop</text>
+  <text class="b" x="755" y="346" text-anchor="middle">estimator</text>
+  <text class="b" x="755" y="368" text-anchor="middle">joint 2, 3 filter</text>
+  <text class="b" x="755" y="390" text-anchor="middle">controllers</text>
+  <text class="b" x="755" y="412" text-anchor="middle">motor command</text>
+
+  <line class="wire" x1="597" y1="360" x2="653" y2="360" marker-start="url(#aw)" marker-end="url(#aw)"/>
+  <text class="lbl" x="625" y="348" text-anchor="middle">shared</text>
+  <text class="lbl" x="625" y="380" text-anchor="middle">memory</text>
+
+  <!-- receiver to M4 -->
+  <line class="wire" x1="495" y1="185" x2="495" y2="268" marker-end="url(#aw)"/>
+  <text class="lbl" x="505" y="214">UART, one way</text>
+
+  <!-- display to M4 -->
+  <line class="wire" x1="300" y1="345" x2="393" y2="345" marker-start="url(#aw)" marker-end="url(#aw)"/>
+  <text class="lbl" x="347" y="336" text-anchor="middle">UART</text>
+  <text class="lbl" x="347" y="362" text-anchor="middle">status, buttons</text>
+
+  <!-- ODrive and motor -->
+  <rect class="drv" x="950" y="300" width="210" height="90" rx="10"/>
+  <text class="h" x="1055" y="330" text-anchor="middle">ODrive S1</text>
+  <text class="b" x="1055" y="352" text-anchor="middle">takes torque commands</text>
+  <text class="s" x="1055" y="373" text-anchor="middle">45 V supply</text>
+
+  <line class="wire" x1="855" y1="345" x2="948" y2="345" marker-start="url(#aw)" marker-end="url(#aw)"/>
+  <text class="lbl" x="912" y="336" text-anchor="middle">CAN</text>
+
+  <rect class="drv" x="950" y="450" width="210" height="90" rx="10"/>
+  <text class="h" x="1055" y="480" text-anchor="middle">Motor and belt</text>
+  <text class="b" x="1055" y="502" text-anchor="middle">M8325s, 36T GT2 belt</text>
+  <text class="s" x="1055" y="523" text-anchor="middle">moves the cart</text>
+
+  <line class="wire" x1="1055" y1="390" x2="1055" y2="448" marker-end="url(#aw)"/>
+  <text class="lbl" x="1065" y="424">3-phase</text>
+
+  <!-- cart sensors -->
+  <rect class="sen" x="655" y="540" width="140" height="72" rx="10"/>
+  <text class="h" x="725" y="570" text-anchor="middle" style="font-size:13.5px">Joint 1 encoder</text>
+  <text class="s" x="725" y="592" text-anchor="middle" style="font-size:12px">AS5047P, on the cart</text>
+  <line class="wire" x1="725" y1="540" x2="725" y2="452" marker-end="url(#aw)"/>
+  <text class="lbl" x="733" y="512">SPI</text>
+
+  <rect class="sen" x="815" y="540" width="140" height="72" rx="10"/>
+  <text class="h" x="885" y="570" text-anchor="middle" style="font-size:13.5px">Rail switches</text>
+  <text class="s" x="885" y="592" text-anchor="middle" style="font-size:12px">end stops, homing</text>
+  <line class="wire" x1="835" y1="540" x2="835" y2="452" marker-end="url(#aw)"/>
+
+  <!-- PC -->
+  <rect class="pc" x="40" y="520" width="260" height="90" rx="10"/>
+  <text class="h" x="170" y="550" text-anchor="middle">PC</text>
+  <text class="b" x="170" y="572" text-anchor="middle">MATLAB operator panel</text>
+  <text class="s" x="170" y="593" text-anchor="middle">plots, logs, commands</text>
+
+  <polyline class="wire" points="300,565 495,565 495,452" marker-start="url(#aw)" marker-end="url(#aw)"/>
+  <text class="lbl" x="397" y="556" text-anchor="middle">Ethernet (UDP)</text>
+
+  <!-- legend -->
+  <line class="wire" x1="40" y1="646" x2="82" y2="646" marker-end="url(#aw)"/>
+  <text class="lbl" x="90" y="650">wire</text>
+  <line class="radio" x1="150" y1="646" x2="192" y2="646" marker-end="url(#ar)"/>
+  <text class="lbl" x="200" y="650">radio</text>
+  <text class="s" x="270" y="650">Arrows point the way data flows; a double arrow carries both ways.</text>
+</svg>

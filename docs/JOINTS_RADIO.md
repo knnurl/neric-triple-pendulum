@@ -8,6 +8,8 @@ order for the whole rig is in [BRINGUP.md](BRINGUP.md).
 
 ## The path
 
+Where this sits in the whole rig: [detailed diagram](img/system_detailed.svg).
+
 ```
 link 2                 cart                                   STM32H755
 XIAO ESP32C3  ESP-NOW  XIAO ESP32C3 (cart receiver)  USART6   M4                     M7

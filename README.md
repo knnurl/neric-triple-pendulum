@@ -1,6 +1,6 @@
 # NERIC Triple Inverted Pendulum
 
-**A cart on a linear rail that balances a pendulum (starting with one link, built to scale to three), driven by a dual-core STM32H745 and an ODrive S1 motor controller.**
+**A cart on a linear rail that balances a pendulum (starting with one link, built to scale to three), driven by a dual-core STM32H755 and an ODrive S1 motor controller.**
 
 The classic inverted pendulum, taken seriously as an engineering system: real-time control on bare metal, a clean split between the fast control core and the communications core, system identification performed *on the physical rig* rather than from CAD guesses, and a safety envelope designed so the machine fails gracefully instead of fighting itself.
 
@@ -36,7 +36,7 @@ Balancing one pendulum is a textbook exercise. What this project is actually abo
 ## How it works
 
 ```
-   MATLAB (offline brain + live console)        STM32H745              ODrive S1
+   MATLAB (offline brain + live console)        STM32H755              ODrive S1
    ┌────────────────────────────┐   UDP     ┌─────────────────────-───┐   FDCAN
    │ system-ID   →  fit  → LQR   │  ────►   │  CM4  (FreeRTOS)        │   1 Mbps
    │ design      →  paste gains  │  ◄────   │  Ethernet · UART · CAN  │  ┌────────┐
@@ -50,6 +50,10 @@ Balancing one pendulum is a textbook exercise. What this project is actually abo
    (public demo + physical fader)           │  swing-up · sys-ID      │  command
                                             └──────-──────────────────┘
 ```
+
+**Boards and data flow.** The detailed version adds pins, rates, messages and firmware modules: [docs/img/system_detailed.svg](docs/img/system_detailed.svg).
+
+![Boards and data flow](docs/img/system_simple.svg)
 
 **The M7 owns everything that must not miss a deadline.** A 5 kHz timer interrupt reads the pendulum encoders, estimates the state `[cart position, cart velocity, angle, angular velocity]`, runs the controller, and streams a command to the motor over CAN. That same command stream doubles as the motor's watchdog feed: if the M7 ever stops, the motor stops.
 
@@ -75,7 +79,7 @@ Gains are **pasted by a human, not streamed**: the running machine has no depend
 
 | Part | Detail |
 |---|---|
-| **Controller** | NUCLEO-H745ZI-Q, STM32H745 dual-core (Cortex-M7 @ 400 MHz + Cortex-M4 @ 200 MHz) |
+| **Controller** | NUCLEO-H755ZI-Q, STM32H755 dual-core (Cortex-M7 @ 400 MHz + Cortex-M4 @ 200 MHz). The CubeIDE project targets the STM32H745ZI: same pins and peripherals, the H755 adds hardware crypto, and the firmware runs on it unchanged. |
 | **Motor drive** | ODrive S1, torque/velocity over CANSimple @ 1 Mbps, onboard absolute encoder |
 | **Pendulum encoders** | AS5047P 14-bit magnetic angle sensors (one per link), SPI |
 | **Host link** | Ethernet, static IP, UDP to a MATLAB dashboard |
@@ -86,7 +90,7 @@ Gains are **pasted by a human, not streamed**: the running machine has no depend
 
 ## Pin map
 
-STM32H745 on the NUCLEO-H745ZI-Q. The Cortex-M7 owns the real-time I/O (encoders, motor CAN, rail, operator input); the Cortex-M4 owns the comms links (Ethernet, ESP32 UART).
+STM32H755 on the NUCLEO-H755ZI-Q. The Cortex-M7 owns the real-time I/O (encoders, motor CAN, rail, operator input); the Cortex-M4 owns the comms links (Ethernet, ESP32 UART).
 
 | Function | Peripheral | Pin(s) | Core |
 |---|---|---|---|
@@ -154,7 +158,7 @@ Stage-1 firmware is **complete and continuously compile-checked on both cores**;
 
 ## Building
 
-Firmware is developed in **STM32CubeIDE** (dual-core H745 project). Peripheral/pin configuration is managed through the `.ioc` (CubeMX); application code lives in the `USER CODE` regions and in the standalone driver/controller modules above.
+Firmware is developed in **STM32CubeIDE** (dual-core project, configured for the H745 and run on the H755). Peripheral/pin configuration is managed through the `.ioc` (CubeMX); application code lives in the `USER CODE` regions and in the standalone driver/controller modules above.
 
 The MATLAB toolchain (`matlab/`) runs the identification experiments, fits the plant, designs the gains, and hosts the live dashboard. The ESP32 console (`ESP32_Display/`) is a PlatformIO/Arduino LVGL project; see [`ESP32_Display/FIRST_USE.md`](ESP32_Display/FIRST_USE.md) for its bring-up route.
 

@@ -6,6 +6,10 @@ It keeps the U-numbers of the earlier bench plan; the radio-joint steps are
 R1 to R3. Details: [JOINTS_RADIO.md](JOINTS_RADIO.md), the board READMEs, and
 `ESP32_Display_JointRx/FIRST_USE.md`.
 
+Boards, links and pins at a glance: [simple diagram](img/system_simple.svg),
+[detailed diagram](img/system_detailed.svg); for printing,
+[simple PDF](img/system_simple.pdf) and [detailed PDF](img/system_detailed.pdf).
+
 ## Rules for every step
 
 - **Never arm or power the motor with the Nucleo's ST-Link USB plugged in.**
