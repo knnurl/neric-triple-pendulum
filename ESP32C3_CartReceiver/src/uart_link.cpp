@@ -1,5 +1,5 @@
 /**
- * uart_link.cpp: the cart receiver's one-way UART to the STM32 (see .h).
+ * uart_link.cpp: the base receiver's one-way UART to the STM32 (see .h).
  */
 #include "uart_link.h"
 #include <Arduino.h>

@@ -11,6 +11,11 @@ tools/joint_link_sim/run.sh current    # 8 s against an M4 without the 0x30 hand
 You need Windows, LLVM `clang++` (`CXX=` to override) and Python 3 (`PY=` to
 override). Logs and reports are written to `build/`.
 
+The 20 s run is real time on the PC. On a busy machine (for example with a
+firmware build running alongside) the display's forward queue can drop a
+packet and fail that one check; on 2026-12-14 that happened once in five runs.
+Run it again on a quiet machine before treating it as a regression.
+
 | Part | What runs |
 |---|---|
 | Node | `ESP32C3_JointNode/src/main.cpp` and `as5047p.cpp`, unchanged, ticking at 1 kHz in real time |
@@ -45,6 +50,17 @@ It checks:
 - duplicates and late copies;
 - node restarts and rejected frames;
 - the ring wrap and the clock wrap.
+
+**Shared files.** `run.sh` first checks that every copy of
+`joint_radio_proto.h`, and the receiver's `joint_rx.cpp`/`.h` and
+`esp_link_proto.h`, match their originals byte for byte.
+
+**Base receiver framing test.** `receiver_uart_test.cpp` builds the cart
+receiver's own `uart_link.cpp`, unchanged, with `HardwareSerial` replaced by a
+byte capture. It checks `UartLink_Begin()` (2 Mbaud, 8N1, TX on GPIO21, no RX),
+then sends 40 frames through a wrapping DMA ring into the real M4 parser and
+`joint_link.c`: 43 bytes a frame, header `AA 55 30 26`, every sample published
+once, raw values intact, times exact to the microsecond, RSSI carried through.
 
 **Cart UART parser test.** `m4_joint_uart_test.c` sends 30 joint frames at
 2 Mbaud through a 512-byte DMA ring that wraps, into the real

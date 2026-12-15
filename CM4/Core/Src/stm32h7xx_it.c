@@ -259,7 +259,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
     if (huart->Instance == USART2) {
         EspLink_OnRxIdleOrCpltISR(Size);
     } else if (huart->Instance == USART6) {
-        JointUart_OnRxEventISR(Size);      /* cart receiver: joints 2 + 3 */
+        JointUart_OnRxEventISR(Size);      /* base receiver: joints 2 + 3 */
     }
 }
 

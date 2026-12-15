@@ -66,9 +66,9 @@
   <text class="lbl" x="222" y="397">same broadcast</text>
   <text class="lbl" x="222" y="413">display only listens</text>
 
-  <!-- ============ Cart receiver ============ -->
+  <!-- ============ Base receiver ============ -->
   <rect class="esp" x="600" y="85" width="360" height="215" rx="10"/>
-  <text class="h" x="616" y="110">Cart receiver (next to the Nucleo)</text>
+  <text class="h" x="616" y="110">Base receiver (next to the Nucleo)</text>
   <text class="s" x="616" y="129">XIAO ESP32-C3 · ESP32C3_CartReceiver</text>
   <text class="b" x="616" y="156">Accepts only the pinned node MAC</text>
   <text class="b" x="616" y="176">Drops repeats, counts lost samples</text>
@@ -259,8 +259,8 @@
   <text class="s12" x="230" y="1000">Arrows point the way data flows; a double arrow carries both ways.</text>
 
   <text class="b" x="20" y="1030">Joint sample time on the M4: t = t_frame_end − frame_us − fwd_us − JOINT_RADIO_LATENCY_US (300 µs, estimate) − age_us</text>
-  <text class="b" x="20" y="1052">Motor supply: 48 V 500 W PSU trimmed to about 45 V (ODrive S1 max 50.5 V). Nucleo: ST-Link USB on the bench, E5V for motor tests.</text>
+  <text class="b" x="20" y="1052">Motor supply: 48 V 500 W PSU trimmed to about 45 V (ODrive S1 max 50.5 V). Nucleo: ST-Link USB on the bench, 5V_EXT for motor tests.</text>
   <text class="b" x="20" y="1074" style="font-weight:600">Safety: never arm the motor while the Nucleo's ST-Link USB is plugged in (ground loop).</text>
-  <text class="b" x="20" y="1096">[Verify] PC7 = CN7 pin 11 on the Nucleo silkscreen. Still to measure: joint signs (JOINT_EST_SIGN_2/3)</text>
-  <text class="b" x="20" y="1114">and the 300 µs radio latency.</text>
+  <text class="b" x="20" y="1096">Still to measure: joint signs (JOINT_EST_SIGN_2/3) and the 300 µs radio latency. Header positions of every</text>
+  <text class="b" x="20" y="1114">pin: page 2 of docs/STM32_pinout.pdf (PC7 is CN7 pin 11).</text>
 </svg>

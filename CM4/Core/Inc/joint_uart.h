@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    joint_uart.h
- * @brief   USART6 receive from the cart receiver XIAO (M4): joints 2 + 3.
+ * @brief   USART6 receive from the base receiver XIAO (M4): joints 2 + 3.
  *
  *  Pin:   PC7 = USART6_RX (AF7), pulled up. Nucleo-144: CN7 pin 11 (D21),
  *         also CN12 pin 19 [check against UM2408 / the board silkscreen].

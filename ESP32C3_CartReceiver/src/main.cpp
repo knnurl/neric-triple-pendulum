@@ -1,6 +1,6 @@
 /**
- * main.cpp: cart receiver (Seeed XIAO ESP32C3 on the cart, next to the
- * Nucleo).
+ * main.cpp: base receiver (Seeed XIAO ESP32C3 beside the Nucleo, on the fixed
+ * base at the motor end).
  *
  *  Hears the link 2 node's ESP-NOW broadcast (joints 2 + 3, 1 kHz) and
  *  forwards every packet to the STM32 as esp_link frame 0x30, one way, at
@@ -21,14 +21,14 @@
 static constexpr int8_t kPinTx = 21;   /* D6, labelled TX on the XIAO */
 
 #if !JOINT_FORWARD_TO_STM32
-#error "The cart receiver exists to forward: build with -DJOINT_FORWARD_TO_STM32=1 (platformio.ini)"
+#error "The base receiver exists to forward: build with -DJOINT_FORWARD_TO_STM32=1 (platformio.ini)"
 #endif
 
 void setup()
 {
     Serial.begin(115200);
     delay(300);
-    Serial.println("\n--- Cart receiver (XIAO ESP32C3): joints 2 + 3 -> STM32 USART6 ---");
+    Serial.println("\n--- Base receiver (XIAO ESP32C3): joints 2 + 3 -> STM32 USART6 ---");
     UartLink_Begin(kPinTx);
     Serial.printf("UART out on GPIO%d (D6) at %lu baud, one way\n", kPinTx,
                   (unsigned long)JR_CART_UART_BAUD);

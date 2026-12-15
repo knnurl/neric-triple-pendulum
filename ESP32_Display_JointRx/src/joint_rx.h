@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 /* Forward every packet to the STM32 as esp_link frame 0x30.
- * The cart receiver XIAO (ESP32C3_CartReceiver) builds this file with 1: it
+ * The base receiver XIAO (ESP32C3_CartReceiver) builds this file with 1: it
  * is the joints' path to the STM32 (USART6, 2 Mbaud). The display leaves it
  * at 0 and only shows the joints; set 1 there only to run without the cart
  * receiver (then the joints share the display's console UART, 921600).

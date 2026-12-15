@@ -4,7 +4,7 @@
  * @brief   Joints 2 + 3 from the radio (esp_link frame 0x30) into g_shared.
  *
  * The link 2 node (XIAO ESP32C3) samples both AS5047Ps at 1 kHz and
- * broadcasts each sample with the two before it. The cart receiver XIAO
+ * broadcasts each sample with the two before it. The base receiver XIAO
  * forwards every packet over USART6 (joint_uart.c, 2 Mbaud); the display can
  * also forward over USART2 (esp_link.c, 921600). Both send
  * ESPLINK_TYPE_JOINTS (JrForward_t, joint_radio_proto.h). This module turns

@@ -18,6 +18,16 @@ N="-I$R/ESP32C3_JointNode/include -DSerial=g_node_serial"
 D="-I$R/ESP32_Display_JointRx/include -I$R/ESP32_Display_JointRx/src -DJOINT_FORWARD_TO_STM32=1 -DSerial=g_disp_serial"
 # the simulated node's MAC (sim_platform.cpp kNodeMac), pinned like the real one
 D="$D -DJOINT_NODE_MAC={0x02,0x4A,0x00,0x00,0x00,0x02}"
+# The files shared between boards must stay byte-identical.
+for f in ESP32C3_CartReceiver/include ESP32_Display_JointRx/include Common/Inc; do
+    cmp -s $R/ESP32C3_JointNode/include/joint_radio_proto.h $R/$f/joint_radio_proto.h \
+        || { echo "FAIL: $f/joint_radio_proto.h differs from the node's copy"; exit 1; }
+done
+for f in src/joint_rx.cpp src/joint_rx.h include/esp_link_proto.h; do
+    cmp -s $R/ESP32_Display_JointRx/$f $R/ESP32C3_CartReceiver/$f \
+        || { echo "FAIL: ESP32C3_CartReceiver/$f differs from the display's copy"; exit 1; }
+done
+echo "shared files: all copies identical"
 set -e
 "$CXX" $F $N -Dsetup=node_setup -Dloop=node_loop -c $R/ESP32C3_JointNode/src/main.cpp -o $OUT/node_main.o
 "$CXX" $F $N -c $R/ESP32C3_JointNode/src/as5047p.cpp -o $OUT/as5047p.o
@@ -32,10 +42,19 @@ CC=${CC:-"$(dirname "$CXX")/clang.exe"}
 "$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
     m4_joint_test.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_test.exe
 $OUT/m4_joint_test.exe
-# The cart receiver's UART parser (CM4 joint_uart_rx.c) into joint_link, through a wrapping DMA ring.
+# The base receiver's UART parser (CM4 joint_uart_rx.c) into joint_link, through a wrapping DMA ring.
 "$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -DJOINT_UART_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
     m4_joint_uart_test.c $R/CM4/Core/Src/joint_uart_rx.c $R/CM4/Core/Src/joint_link.c -o $OUT/m4_joint_uart_test.exe
 $OUT/m4_joint_uart_test.exe
+# The base receiver's own framing (ESP32C3_CartReceiver/src/uart_link.cpp) into that parser.
+"$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -DJOINT_UART_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
+    -c $R/CM4/Core/Src/joint_uart_rx.c -o $OUT/rx_joint_uart_rx.o
+"$CC" -std=c11 -O2 -Wall -Wextra -DJOINT_LINK_HOST_TEST -I$R/Common/Inc -I$R/CM4/Core/Inc \
+    -c $R/CM4/Core/Src/joint_link.c -o $OUT/rx_joint_link.o
+"$CXX" -std=c++17 -O2 -Wall -Wextra -Istubs -I$R/ESP32C3_CartReceiver/include -I$R/ESP32C3_CartReceiver/src \
+    -I$R/Common/Inc -I$R/CM4/Core/Inc -D_CRT_SECURE_NO_WARNINGS receiver_uart_test.cpp \
+    $R/ESP32C3_CartReceiver/src/uart_link.cpp $OUT/rx_joint_uart_rx.o $OUT/rx_joint_link.o -o $OUT/receiver_uart_test.exe
+$OUT/receiver_uart_test.exe
 # The STM32 side end to end: real M4 handler into the real M7 estimator (CM7 joint_est.c).
 "$CC" -std=c11 -O2 -Wall -Wextra -D_USE_MATH_DEFINES -DJOINT_LINK_HOST_TEST -DJOINT_EST_HOST_TEST \
     -I$R/Common/Inc -I$R/CM4/Core/Inc -I$R/CM7/Core/Inc m7_joint_est_test.c \

@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    joint_uart.c
- * @brief   USART6 receive from the cart receiver XIAO. See joint_uart.h.
+ * @brief   USART6 receive from the base receiver XIAO. See joint_uart.h.
  ******************************************************************************
  */
 #include "joint_uart.h"

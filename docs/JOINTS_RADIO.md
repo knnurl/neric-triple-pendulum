@@ -1,9 +1,10 @@
 # Joints 2 and 3 over the radio
 
 Joints 2 and 3 have no slip rings. A small radio node on link 2 reads both
-encoders and broadcasts the angles by ESP-NOW. A receiver on the cart
-forwards them to the STM32, and the display shows them. This page ties
-together the firmware, wiring, timing, settings and checks. The bring-up
+encoders and broadcasts the angles by ESP-NOW. A receiver beside the STM32,
+on the fixed base at the motor end, forwards them to the STM32, and the
+display shows them. This page ties together the firmware, wiring, timing,
+settings and checks. The bring-up
 order for the whole rig is in [BRINGUP.md](BRINGUP.md).
 
 ## The path
@@ -11,8 +12,8 @@ order for the whole rig is in [BRINGUP.md](BRINGUP.md).
 Where this sits in the whole rig: [detailed diagram](img/system_detailed.svg).
 
 ```
-link 2                 cart                                   STM32H755
-XIAO ESP32C3  ESP-NOW  XIAO ESP32C3 (cart receiver)  USART6   M4                     M7
+link 2                 base, motor end                        STM32H755
+XIAO ESP32C3  ESP-NOW  XIAO ESP32C3 (base receiver)  USART6   M4                     M7
 2x AS5047P  --------->  forwards every packet as    ------->  joint_uart.c        joint_est.c
 (SPI), 1 kHz  broadcast frame 0x30, one way         2 Mbaud   joint_link.c  ---->  angle, rate,
               |                                     PC7       timed samples        valid
@@ -24,7 +25,7 @@ XIAO ESP32C3  ESP-NOW  XIAO ESP32C3 (cart receiver)  USART6   M4                
 | Part | Firmware | What it does |
 |---|---|---|
 | Node | [ESP32C3_JointNode](../ESP32C3_JointNode) | Reads both encoders at 1 kHz. Broadcasts one packet per sample: the newest sample and the two before it, each with its age. |
-| Cart receiver | [ESP32C3_CartReceiver](../ESP32C3_CartReceiver) | Hears the node and forwards every packet to the STM32 at 2 Mbaud, one way. Logs link statistics. |
+| Base receiver | [ESP32C3_CartReceiver](../ESP32C3_CartReceiver) | Hears the node and forwards every packet to the STM32 at 2 Mbaud, one way. Logs link statistics. |
 | Display | [ESP32_Display_JointRx](../ESP32_Display_JointRx) | Hears the same broadcast and shows it. Forwarding is off by default. |
 | M4 | `CM4/Core/Src/joint_uart.c`, `joint_uart_rx.c`, `joint_link.c` | USART6 + DMA, per-byte timestamps, frames into timed samples in `g_shared.joint_ring[]` |
 | M7 | `CM7/Core/Src/joint_est.c`, `cart_brake.c` | Kalman filter per joint: angle, rate, angle carried to now, valid. Plus the joint guard and controlled stop for the triple controller. |
@@ -45,7 +46,7 @@ The boards never sync their clocks:
 
 ```
 t_sample = t_frame_end - frame_us - fwd_us - JOINT_RADIO_LATENCY_US - age_us
-frame_us = 215 us at 2 Mbaud (cart receiver), 467 us at 921600 (display path)
+frame_us = 215 us at 2 Mbaud (base receiver), 467 us at 921600 (display path)
 ```
 
 **Only one number isn't measured per packet:** the radio latency, a constant
@@ -72,11 +73,11 @@ samples' own times. It then carries the angle forward by the age (about
 
 [More](../ESP32C3_JointNode/README.md#wiring).
 
-**Cart receiver (XIAO next to the Nucleo):**
+**Base receiver (XIAO next to the Nucleo):**
 
 | XIAO | Nucleo | |
 |---|---|---|
-| D6 (TX) | PC7, USART6_RX: CN7 pin 11 [verify on the silkscreen] | data, one way |
+| D6 (TX) | PC7, USART6_RX: CN7 pin 11 (D21) | data, one way |
 | GND | GND | |
 | 5V | 5V | about 100 mA; unplug this before using the XIAO's USB |
 
@@ -96,7 +97,7 @@ header:
 | `JR_CHANNEL` | `joint_radio_proto.h` (all copies) | 1 | Change in every copy if the channel is busy. |
 | `JR_CART_UART_BAUD` | `joint_radio_proto.h` | 2 000 000 | Exact on both ends. Change both if you change it. |
 | `JOINT_NODE_MAC` | `joint_rx.h` (receiver and display) | A8:46:74:DD:EC:08 | The node's boot line prints it. All zeros: take the first node heard. |
-| `JOINT_FORWARD_TO_STM32` | `joint_rx.h` | display 0, receiver 1 (`platformio.ini`) | Set the display to 1 only to run without the cart receiver. |
+| `JOINT_FORWARD_TO_STM32` | `joint_rx.h` | display 0, receiver 1 (`platformio.ini`) | Set the display to 1 only to run without the base receiver. |
 | `JOINT_RADIO_LATENCY_US` | `CM4/Core/Inc/joint_link.h` | 300 | **Estimate.** Measure it. |
 | `JOINT_EST_SIGN_2`, `_3` | `CM7/Core/Inc/joint_est.h` | +1 | **Check on the rig.** |
 | `JOINT_EST_KF`, `_KF_Q` | `joint_est.h` | Kalman, Q = 3 | Q trades rate lag for rate noise (table in the header). |
@@ -110,7 +111,7 @@ header:
 - **Node:** USB serial, one line a second. It shows samples/s, tick jitter,
   send errors, "air" (send to sent callback), and each joint's angle, AGC and
   flags.
-- **Cart receiver and display:** a `jr ...` line a second on USB serial,
+- **Base receiver and display:** a `jr ...` line a second on USB serial,
   with losses, outages over 10 ms, gaps, delivery jitter, RSSI and foreign
   packets. The display also has a "JOINTS 2 + 3 RADIO" block on the EXPERT
   page.
@@ -145,10 +146,8 @@ header:
 
 ## Known limits
 
-- **Not yet run on hardware:** the cart receiver, the display and the
+- **Not yet run on hardware:** the base receiver, the display and the
   STM32 side.
 - **The radio latency is still an estimate**, and the joint signs are unchecked.
 - **The node has no battery monitoring** yet: a flat cell shows as an outage.
   The plan is a divider to A0, in the node README.
-- **PC7's position on the Nucleo header** still needs checking against the
-  board.

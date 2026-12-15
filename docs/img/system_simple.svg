@@ -35,9 +35,9 @@
   <text class="b" x="170" y="147" text-anchor="middle">XIAO ESP32-C3 on link 2</text>
   <text class="s" x="170" y="168" text-anchor="middle">reads joints 2 and 3, 1000 times/s</text>
 
-  <!-- Cart receiver -->
+  <!-- Base receiver -->
   <rect class="esp" x="390" y="95" width="210" height="90" rx="10"/>
-  <text class="h" x="495" y="125" text-anchor="middle">Cart receiver</text>
+  <text class="h" x="495" y="125" text-anchor="middle">Base receiver</text>
   <text class="b" x="495" y="147" text-anchor="middle">XIAO ESP32-C3</text>
   <text class="s" x="495" y="168" text-anchor="middle">passes joints to the STM32</text>
 

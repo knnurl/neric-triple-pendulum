@@ -1,7 +1,8 @@
-# Cart receiver: joints 2 and 3 to the STM32
+# Base receiver: joints 2 and 3 to the STM32
 
-Firmware for a second **Seeed XIAO ESP32C3**, mounted on the cart next to the
-Nucleo. It hears the link 2 node's ESP-NOW broadcast
+Firmware for a second **Seeed XIAO ESP32C3**, mounted beside the Nucleo on
+the fixed base at the motor end. (The folder name is from when it was planned
+on the cart.) It hears the link 2 node's ESP-NOW broadcast
 ([../ESP32C3_JointNode](../ESP32C3_JointNode)) and forwards every packet to the
 STM32 over a one-way UART. That makes it the joints' path to the controller.
 The display hears the same broadcast and only shows it.
@@ -34,8 +35,9 @@ console link.
 | GND | GND | |
 | 5V | 5V | power, about 100 mA |
 
-- **Pin check.** Confirm PC7's header position on your board's silkscreen or
-  in UM2408 before wiring [verify].
+- **Pin check.** PC7 is CN7 pin 11 (D21) per ST UM2408 Rev 6, Table 17.
+  Every header position: page 2 of
+  [../docs/STM32_pinout.pdf](../docs/STM32_pinout.pdf).
 - **Short wire.** Keep the wire short (the board sits beside the Nucleo).
   2 Mbaud over a few centimetres is fine.
 - **USB and 5 V.** Unplug the 5 V wire before plugging the XIAO's USB in, so

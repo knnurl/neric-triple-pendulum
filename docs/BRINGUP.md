@@ -14,9 +14,13 @@ Boards, links and pins at a glance: [simple diagram](img/system_simple.svg),
 
 - **Never arm or power the motor with the Nucleo's ST-Link USB plugged in.**
   The ground loop dropped the board off USB and Ethernet on 2026-12-11. For
-  motor work, power the Nucleo from E5V with the USB out.
+  motor work, power the Nucleo from 5V_EXT with the USB out: JP2 jumper on EXT
+  (pins 5-6), 5 V (4.75 to 5.25 V, 500 mA max) into CN11 pin 6, GND on CN11
+  pin 8. Older Nucleo-144 manuals call this input E5V; on this board JP1 is
+  the ST-LINK reset jumper. Header positions: page 2 of
+  [STM32_pinout.pdf](STM32_pinout.pdf).
 - **No PC on any ESP32's USB while the motor is armed**, for the same
-  reason. Unplug the cart receiver's 5 V wire before plugging its USB in.
+  reason. Unplug the base receiver's 5 V wire before plugging its USB in.
 - **Supply:** about 45 V with a current limit (3 A for bench work). Swap to
   the 500 W unit before swing-up.
 - **Stopping:** Esc or F9 in the panel (F9 works even when MATLAB isn't
@@ -30,8 +34,21 @@ Boards, links and pins at a glance: [simple diagram](img/system_simple.svg),
 |---|---|---|
 | STM32 M7 **and** M4, together | `CM7`, `CM4` | CubeIDE build, then STM32_Programmer_CLI. Both cores: the shared memory and the telemetry grew on 2026-12-12. |
 | Link 2 node | `ESP32C3_JointNode` | `pio run -t upload` (done 2026-12-12, MAC A8:46:74:DD:EC:08) |
-| Cart receiver | `ESP32C3_CartReceiver` | `pio run -t upload` |
+| Base receiver | `ESP32C3_CartReceiver` | `pio run -t upload` |
 | Display | `ESP32_Display_JointRx` | `pio run -t upload`, through the "USB" port |
+
+STM32, from the repo root in PowerShell, with the motor unpowered (the
+ST-Link USB is in). M7 first, then M4, then reset. Not yet run on this board
+[Verify]:
+
+```powershell
+$cli = "C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe"
+& $cli -c port=SWD mode=UR -w CM7\Debug\STM32H745_Nucleo_M4_ETH_CM7.elf -v
+& $cli -c port=SWD mode=UR -w CM4\Debug\STM32H745_Nucleo_M4_ETH_CM4.elf -v -rst
+```
+
+ESP32s: unplug the base receiver's 5V wire from the Nucleo before its USB
+goes in.
 
 **Pass.** Run the panel against the real board:
 - Link chip green, about 100 pk/s;
@@ -46,7 +63,7 @@ download mode.
 
 The ODrive settings are already saved over CAN (2026-12-11). The drill is
 left:
-1. Nucleo on E5V, USB out.
+1. Nucleo on 5V_EXT (JP2 on EXT), USB out.
 2. Arm in POT velocity 0.
 3. Unplug CAN, or halt the M7.
 
@@ -59,6 +76,13 @@ Fix the magnet. On 2026-12-11 it read MAGL with AGC 255: field too weak,
 gap too big or magnet missing.
 
 **Pass:** Encoder chip green, AGC 40 to 180, MAGL clear.
+
+**The cable.** The Nucleo is fixed at the motor end, so joint 1's encoder
+(SPI1 at 6.25 MHz: SCK, MISO, MOSI, CS, 3V3, GND) runs up to about 1.5 m
+in a cable that moves with the cart. Twist each signal with a ground, or use
+shielded cable, and keep it in the cable carrier. Then move the cart end to
+end by hand and watch the encoder error counts (parity, EF, dead) in the
+panel: they must stay at 0. If they climb, lower the SPI1 clock.
 
 ## 4. Rail ends (U9)
 
@@ -110,7 +134,7 @@ gap too big or magnet missing.
 
 ## R1. Radio joints on the bench
 
-The node runs on its battery, where link 2 will be. The cart receiver is on
+The node runs on its battery, where link 2 will be. The base receiver is on
 USB only (not yet on the STM32), and so is the display.
 
 1. Turn each encoder magnet by hand. Watch the angles on the display's
@@ -127,10 +151,10 @@ USB only (not yet on the STM32), and so is the display.
 
 ## R2. Radio joints into the STM32
 
-Wire the cart receiver:
-- D6 to PC7 (CN7 pin 11, check the silkscreen);
-- 5V to 5V;
-- GND to GND.
+Wire the base receiver:
+- D6 to PC7: CN7 pin 11 (D21);
+- 5V to CN8 pin 9;
+- GND to CN8 pin 11.
 
 **Pass:**
 - the panel's Radio chip is green, "1000/s · −xx dBm";

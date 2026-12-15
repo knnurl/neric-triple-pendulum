@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    joint_uart_rx.c
- * @brief   Byte-stream parser for the cart receiver's UART. See joint_uart_rx.h.
+ * @brief   Byte-stream parser for the base receiver's UART. See joint_uart_rx.h.
  ******************************************************************************
  */
 #include "joint_uart_rx.h"

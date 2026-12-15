@@ -254,7 +254,7 @@ typedef struct {
     volatile uint8_t  _pad_e;
 
     /* --- Joints 2 + 3 from the link 2 radio node (appended 2026-12-12; no
-     *     offset above moves). The cart receiver XIAO forwards each radio
+     *     offset above moves). The base receiver XIAO forwards each radio
      *     packet as esp_link frame 0x30 on USART6 (the display can, on
      *     USART2, if built with forwarding on); the M4 (joint_link.c) publishes every new
      *     sample, oldest first: entry at joint_ring[head % JOINT_RING_LEN],

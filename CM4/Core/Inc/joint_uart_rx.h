@@ -1,9 +1,9 @@
 /**
  ******************************************************************************
  * @file    joint_uart_rx.h
- * @brief   Byte-stream parser for the cart receiver's UART (M4, no HAL).
+ * @brief   Byte-stream parser for the base receiver's UART (M4, no HAL).
  *
- * The cart receiver XIAO sends esp_link frames (sync AA 55, type, length,
+ * The base receiver XIAO sends esp_link frames (sync AA 55, type, length,
  * payload, CRC-8 Maxim) one way. This parser takes bytes from the DMA ring,
  * works out when each one ended on the wire, and hands every valid
  * ESPLINK_TYPE_JOINTS frame to JointLink_OnFrame. Other frame types are

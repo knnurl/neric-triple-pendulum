@@ -37,7 +37,7 @@ extern "C" {
 #define JR_SAMPLE_HZ      1000u
 #define JR_NSAMP          3u      /* newest sample plus the two before it */
 #define JR_COUNTS_PER_REV 16384u  /* AS5047P, 14 bit */
-#define JR_CART_UART_BAUD 2000000u  /* cart receiver -> STM32 USART6, one way;
+#define JR_CART_UART_BAUD 2000000u  /* base receiver -> STM32 USART6, one way;
                                        exact on both (C3 80 MHz / 40,
                                        STM32 100 MHz / 50) */
 

@@ -35,11 +35,11 @@ simulated node, radio and STM32: `tools/joint_link_sim/run.sh`.
   instead; the receiver then switches only after that node has been silent
   for 1 s.
 - **Forwarding to the STM32 is off** (`JOINT_FORWARD_TO_STM32 0` in
-  `src/joint_rx.h`). The cart receiver XIAO
+  `src/joint_rx.h`). The base receiver XIAO
   ([../ESP32C3_CartReceiver](../ESP32C3_CartReceiver)) carries the joints to
   the STM32 on its own UART (USART6, 2 Mbaud). The display only shows them,
   and its console link stays free.
-  - **Without the cart receiver** you can set the switch to 1 here. The joints
+  - **Without the base receiver** you can set the switch to 1 here. The joints
     then share the console UART at 921 600.
   - **Needs M4 firmware with the 0x30 handler**
     (`CM4/Core/Src/joint_link.c`, 2026-12-12 on). It publishes every

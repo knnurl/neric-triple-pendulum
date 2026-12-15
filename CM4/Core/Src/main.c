@@ -98,7 +98,7 @@ static const osThreadAttr_t espRxTask_attributes = {
     .priority   = (osPriority_t) osPriorityAboveNormal,
 };
 
-/* Cart receiver XIAO -> USART6 (joint_uart.c): joints 2 + 3 at 1 kHz.
+/* Base receiver XIAO -> USART6 (joint_uart.c): joints 2 + 3 at 1 kHz.
  * Same priority as the display RX task; timestamps come from the ISR, so
  * task latency only delays, never mis-times, a sample. */
 static osThreadId_t        jointUartTaskHandle;

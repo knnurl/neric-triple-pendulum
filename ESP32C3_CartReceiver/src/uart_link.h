@@ -1,5 +1,5 @@
 /**
- * uart_link.h: the cart receiver's one-way UART to the STM32.
+ * uart_link.h: the base receiver's one-way UART to the STM32.
  *
  *  Only what joint_rx.cpp (shared with the display) needs: send a joints
  *  frame. esp_link framing (sync AA 55, type, length, payload, CRC-8 Maxim)
