@@ -33,7 +33,7 @@ Boards, links and pins at a glance: [simple diagram](img/system_simple.svg),
 | Board | Project | How |
 |---|---|---|
 | STM32 M7 **and** M4, together | `CM7`, `CM4` | CubeIDE build, then STM32_Programmer_CLI. Both cores: the shared memory and the telemetry grew on 2026-12-12. |
-| Link 2 node | `ESP32C3_JointNode` | `pio run -t upload` (done 2026-12-12, MAC A8:46:74:DD:EC:08) |
+| Link 2 node | `ESP32C3_JointNode` | `pio run -t upload` (done 2026-12-15, MAC 3C:DC:75:3B:82:18) |
 | Base receiver | `ESP32C3_CartReceiver` | `pio run -t upload` |
 | Display | `ESP32_Display_JointRx` | `pio run -t upload`, through the "USB" port |
 
@@ -147,7 +147,7 @@ USB only (not yet on the STM32), and so is the display.
 - "lost (samples)" stays 0;
 - outages stay 0;
 - RSSI is steady;
-- the node's own line shows "air" at about 270 µs and send errors 0.
+- the node's own line shows "air" at about 370 µs and send errors 0.
 
 ## R2. Radio joints into the STM32
 

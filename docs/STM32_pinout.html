@@ -100,7 +100,7 @@
       <div class="card m4"><h2>UART links<span class="core">M4</span></h2><table>
         <tr><td class="pin">PD5</td><td class="sig">USART2_TX</td><td class="fn">→ display GPIO6 (J6 pin 3) through 1 kΩ · 921600, DMA</td></tr>
         <tr><td class="pin">PD6</td><td class="sig">USART2_RX</td><td class="fn">← display GPIO43 (wire on R97, CH343 side)</td></tr>
-        <tr><td class="pin">PC7</td><td class="sig">USART6_RX</td><td class="fn">← base receiver XIAO D6 · joints 2, 3 · 2 Mbaud, DMA1 Stream 2<span class="code">code</span></td></tr>
+        <tr><td class="pin">PC7</td><td class="sig">USART6_RX</td><td class="fn">← base receiver GPIO21 · joints 2, 3 · 2 Mbaud, DMA1 Stream 2<span class="code">code</span></td></tr>
         <tr><td class="pin">PD8/PD9</td><td class="sig">USART3_TX/RX</td><td class="fn">ST-LINK virtual COM port: labelled only, USART3 not enabled</td></tr>
       </table></div>
 
@@ -214,8 +214,8 @@
       <tr><td>USART2_RX</td><td>PD6</td><td>CN9-4 (D52)</td><td>CN11-43</td><td>display GPIO43 (wire on R97, CH343 side)</td></tr>
       <tr><td>GND</td><td></td><td>CN9-12</td><td>CN11-49</td><td>display J6 pin 2</td></tr>
       <tr class="g"><td colspan="5" style="--c:#c47f17">Base receiver (USART6, 2 Mbaud, one way)</td></tr>
-      <tr><td>USART6_RX</td><td>PC7</td><td>CN7-11 (D21)</td><td>CN12-19</td><td>XIAO D6</td></tr>
-      <tr><td>5V, GND</td><td></td><td>CN8-9, CN8-11</td><td>CN11-18, CN11-20</td><td>XIAO 5V, GND (unplug its 5V before using its USB)</td></tr>
+      <tr><td>USART6_RX</td><td>PC7</td><td>CN7-11 (D21)</td><td>CN12-19</td><td>receiver GPIO21</td></tr>
+      <tr><td>5V, GND</td><td></td><td>CN8-9, CN8-11</td><td>CN11-18, CN11-20</td><td>receiver 5V, GND (unplug its 5V before using its USB)</td></tr>
       <tr class="g"><td colspan="5" style="--c:#0f766e">Rail switches (NC to GND, internal pull-ups)</td></tr>
       <tr><td>home end</td><td>PD15</td><td>CN7-18 (D9)</td><td>CN12-48</td><td>home-end switch</td></tr>
       <tr><td>far end</td><td>PE11</td><td>CN10-6 (D5)</td><td>CN12-56</td><td>far-end switch</td></tr>

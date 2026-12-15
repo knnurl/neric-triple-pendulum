@@ -82,7 +82,7 @@ Gains are **pasted by a human, not streamed**: the running machine has no depend
 | **Controller** | NUCLEO-H755ZI-Q, STM32H755 dual-core (Cortex-M7 @ 400 MHz + Cortex-M4 @ 200 MHz). The CubeIDE project targets the STM32H745ZI: same pins and peripherals, the H755 adds hardware crypto, and the firmware runs on it unchanged. |
 | **Motor drive** | ODrive S1 (firmware 0.6.11), torque/velocity over CANSimple @ 1 Mbps, onboard absolute encoder; M8325s motor, 36T GT2 belt (72 mm per motor turn), 48 V supply trimmed to about 45 V, 2 Ω brake resistor |
 | **Pendulum encoders** | AS5047P 14-bit magnetic angle sensors, one per joint. Joint 1: SPI to the M7. Joints 2 and 3: read by the joint node on link 2 and sent by radio, so there are no slip rings |
-| **Joint radio** | Two Seeed XIAO ESP32-C3: the joint node on link 2 (1S LiPo, ESP-NOW broadcast at 1 kHz) and the base receiver next to the Nucleo (UART to USART6 at 2 Mbaud). See [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md) |
+| **Joint radio** | Two ESP32-C3 Super Mini boards: the joint node on link 2 (1S LiPo, ESP-NOW broadcast at 1 kHz, 6 Mbit/s, channel 13) and the base receiver next to the Nucleo (UART to USART6 at 2 Mbaud). See [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md) |
 | **Host link** | Ethernet, static IP, UDP to a MATLAB dashboard |
 | **Demo console** | Waveshare ESP32-S3-Touch-LCD-4.3 (800×480 touch) on USART2, wired to two pads on the board, plus a physical fader for the public to try balancing by hand |
 | **Rail safety** | End-stop switches (fail-safe wiring) + soft/hard travel limits + foam end stops |
@@ -105,7 +105,7 @@ STM32H755 on the NUCLEO-H755ZI-Q. The Cortex-M7 owns the real-time I/O (encoders
 | Status LEDs | GPIO | green `PB0`, yellow `PE1`, red `PB14` | M7 |
 | Control-loop scope | GPIO | `PE2` (toggles at 5 kHz) | M7 |
 | Display console (ESP32-S3) | USART2, 921600 | TX `PD5` → display GPIO6 (J6 pin 3, via 1 kΩ); RX `PD6` ← display GPIO43 (wire on R97) | M4 |
-| Joints 2 + 3 (base receiver XIAO) | USART6 RX only, 2 Mbaud, DMA1 Stream 2 (set up in `joint_uart.c`, not CubeMX) | RX `PC7` (CN7 pin 11) ← XIAO D6 | M4 |
+| Joints 2 + 3 (base receiver) | USART6 RX only, 2 Mbaud, DMA1 Stream 2 (set up in `joint_uart.c`, not CubeMX) | RX `PC7` (CN7 pin 11) ← XIAO D6 | M4 |
 | Host dashboard | Ethernet (RMII, LAN8742) | static `192.168.1.10` | M4 |
 
 The three rail switches are wired NC-to-GND with internal pull-ups, so an open contact or a broken wire reads high and is fail-safe. The two **end** switches cut power and latch on contact; the inboard **homing** switch (polled during homing) sets the rail zero. Only link 1's encoder is on SPI (`AS5047P_NUM_ENC` 1): joints 2 and 3 come over the radio, see [docs/JOINTS_RADIO.md](docs/JOINTS_RADIO.md). Full detail in [`docs/STM32_pinout.pdf`](docs/STM32_pinout.pdf) (rev 2026-12-14; its source is `docs/STM32_pinout.html`). Page 2 shows where every used pin sits on the Nucleo's headers, from ST's UM2408.

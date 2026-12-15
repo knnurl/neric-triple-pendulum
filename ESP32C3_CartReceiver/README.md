@@ -1,6 +1,7 @@
 # Base receiver: joints 2 and 3 to the STM32
 
-Firmware for a second **Seeed XIAO ESP32C3**, mounted beside the Nucleo on
+Firmware for a second **ESP32-C3 Super Mini** (MAC A8:46:74:DD:EC:08, the first node board),
+mounted beside the Nucleo on
 the fixed base at the motor end. (The folder name is from when it was planned
 on the cart.) It hears the link 2 node's ESP-NOW broadcast
 ([../ESP32C3_JointNode](../ESP32C3_JointNode)) and forwards every packet to the
@@ -29,9 +30,9 @@ console link.
 
 ## Wiring
 
-| XIAO | Nucleo-H755ZI-Q | |
+| Super Mini | Nucleo-H755ZI-Q | |
 |---|---|---|
-| **D6** (GPIO21, labelled TX) | **PC7**, USART6_RX: CN7 pin 11 (D21), also CN12 pin 19 | data, one way |
+| **GPIO21** (pad "21"; D6 on a XIAO) | **PC7**, USART6_RX: CN7 pin 11 (D21), also CN12 pin 19 | data, one way |
 | GND | GND | |
 | 5V | 5V | power, about 100 mA |
 
@@ -40,10 +41,11 @@ console link.
   [../docs/STM32_pinout.pdf](../docs/STM32_pinout.pdf).
 - **Short wire.** Keep the wire short (the board sits beside the Nucleo).
   2 Mbaud over a few centimetres is fine.
-- **USB and 5 V.** Unplug the 5 V wire before plugging the XIAO's USB in, so
+- **USB and 5 V.** Unplug the 5 V wire before plugging the board's USB in, so
   the two supplies never meet. The ground-loop rule applies too: no PC on its
   USB while the motor is armed.
-- **Antenna.** The u.FL antenna must be fitted.
+- **Antenna.** Chip antenna on the board: keep it clear of the profiles and
+  the motor wiring.
 
 ## Build and flash
 
@@ -79,7 +81,7 @@ parses the stream and stamps every frame's end on the shared clock.
 `joint_link.c` turns frames into timed samples for the M7 (`joint_est.c`).
 Unit-tested in `tools/joint_link_sim` (`m4_joint_uart_test`).
 
-At each boot the XIAO's ROM prints its boot text on GPIO21 at 115 200 baud.
+At each boot the ESP32-C3's ROM prints its boot text on GPIO21 at 115 200 baud.
 The STM32 sees framing errors and restarts its reception; that's expected.
 
 ## Status

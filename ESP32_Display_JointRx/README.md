@@ -26,16 +26,20 @@ It hasn't run on the board.
 The receiver logic and the UART forwarding have also been checked against a
 simulated node, radio and STM32: `tools/joint_link_sim/run.sh`.
 
+- **Start-up order.** `JointRx_Begin()` runs before `Display_Init()`. Wi-Fi
+  start-up writes to flash, which makes the PSRAM frame buffer unreachable;
+  with the screen already running, its bounce-buffer interrupt panicked and
+  the board rebooted every 1.26 s (found on the board, 2026-12-15).
 - **Cores.** The radio's receive callback runs in the Wi-Fi task on core 0.
   LVGL and `loop()` run on core 1 and only read snapshots, so a slow redraw
   can't delay a packet.
 - **Node lock.** Only the node in `JOINT_NODE_MAC` (`src/joint_rx.h`, set to
-  the link 2 XIAO, A8:46:74:DD:EC:08) is accepted. Packets from any other node
+  the link 2 node, 3C:DC:75:3B:82:18) is accepted. Packets from any other node
   are counted as foreign. Set it to all zeros to take the first node heard
   instead; the receiver then switches only after that node has been silent
   for 1 s.
 - **Forwarding to the STM32 is off** (`JOINT_FORWARD_TO_STM32 0` in
-  `src/joint_rx.h`). The base receiver XIAO
+  `src/joint_rx.h`). The base receiver
   ([../ESP32C3_CartReceiver](../ESP32C3_CartReceiver)) carries the joints to
   the STM32 on its own UART (USART6, 2 Mbaud). The display only shows them,
   and its console link stays free.

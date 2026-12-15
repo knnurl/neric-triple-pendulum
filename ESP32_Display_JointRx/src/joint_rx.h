@@ -35,11 +35,12 @@ extern "C" {
 #define JOINT_FORWARD_TO_STM32 0
 #endif
 
-/* The link 2 node, as its boot line prints it ("MAC A8:46:74:DD:EC:08",
- * the XIAO flashed on 2026-12-12). If you swap in the spare node, put its
- * MAC here, or all zeros to take the first node heard. */
+/* The link 2 node's MAC, as its boot line prints it; all zeros takes the
+ * first node heard. Node since 2026-12-15: the ESP32-C3 Super Mini
+ * 3C:DC:75:3B:82:18 (A8:46:74:DD:EC:08, the first node, is now the base
+ * receiver). */
 #ifndef JOINT_NODE_MAC
-#define JOINT_NODE_MAC { 0xA8, 0x46, 0x74, 0xDD, 0xEC, 0x08 }
+#define JOINT_NODE_MAC { 0x3C, 0xDC, 0x75, 0x3B, 0x82, 0x18 }
 #endif
 
 /* No packet for this long counts as an outage: the same 10 ms after which

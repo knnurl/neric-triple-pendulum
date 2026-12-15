@@ -33,7 +33,9 @@ extern "C" {
 
 #define JR_MAGIC          0x4Au   /* 'J' */
 #define JR_VERSION        1u
-#define JR_CHANNEL        1       /* 2.4 GHz Wi-Fi channel, same on both ends */
+#define JR_CHANNEL        13      /* 2.4 GHz Wi-Fi channel, same on every board. 13: on the bench
+                                     (2026-12-15) channels 1, 6 and 11 held packets up 10-20 ms
+                                     (busy Wi-Fi), 13 about 3 ms. Allowed in the UK and EU. */
 #define JR_SAMPLE_HZ      1000u
 #define JR_NSAMP          3u      /* newest sample plus the two before it */
 #define JR_COUNTS_PER_REV 16384u  /* AS5047P, 14 bit */

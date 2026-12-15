@@ -41,9 +41,15 @@ static constexpr int kPinCs[2] = {3, 4};   /* joint 2, joint 3 */
  * link 2 to the joint 3 board; two sensors still take under 50 us. */
 static constexpr uint32_t kSpiHz = 4000000;
 
-/* 24 Mbit/s OFDM keeps a packet on air for about 50 us. The 1 Mbit/s
- * default would take about 1 ms per packet, the whole channel at 1 kHz. */
-static constexpr wifi_phy_rate_t kPhyRate = WIFI_PHY_RATE_24M;
+/* 6 Mbit/s OFDM: about 130 us on air per packet (13% of the channel at
+ * 1 kHz). The 1 Mbit/s default would take about 1 ms, the whole channel.
+ * 24 Mbit/s (50 us) was the first choice, but on the Super Mini boards it
+ * lost 15% or more of packets on the bench, 6 Mbit/s about 5% (2026-12-15). */
+static constexpr wifi_phy_rate_t kPhyRate = WIFI_PHY_RATE_6M;
+
+/* The boards are ESP32-C3 Super Minis (chip antenna). Many transmit badly at
+ * the default ~20 dBm; 8.5 dBm is the usual fix and plenty for 1-2 m. */
+static constexpr wifi_power_t kTxPower = WIFI_POWER_8_5dBm;
 
 static const uint8_t kBroadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -101,6 +107,7 @@ static bool radio_begin()
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
     WiFi.setSleep(false);                         /* no modem sleep */
+    WiFi.setTxPower(kTxPower);
     esp_wifi_set_channel(JR_CHANNEL, WIFI_SECOND_CHAN_NONE);
 
     if (esp_now_init() != ESP_OK) return false;
@@ -116,7 +123,7 @@ static bool radio_begin()
     rate.phymode = WIFI_PHY_MODE_11G;
     rate.rate = kPhyRate;
     esp_err_t e = esp_now_set_peer_rate_config(kBroadcast, &rate);
-    Serial.printf("ESP-NOW rate 24M: %s\n", esp_err_to_name(e));
+    Serial.printf("ESP-NOW rate 6M, TX power 8.5 dBm: %s\n", esp_err_to_name(e));
 
     esp_now_register_send_cb(on_sent);
     return true;

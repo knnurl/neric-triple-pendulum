@@ -1,6 +1,7 @@
 # Joint node: joints 2 and 3 over ESP-NOW
 
-Firmware for the **Seeed XIAO ESP32C3** that rides on link 2. It reads the
+Firmware for the **ESP32-C3 Super Mini** (chip antenna; MAC 3C:DC:75:3B:82:18 since
+2026-12-15) that rides on link 2. It reads the
 joint 2 and joint 3 AS5047P encoders at 1 kHz and broadcasts each sample over
 ESP-NOW. The base receiver ([../ESP32C3_CartReceiver](../ESP32C3_CartReceiver))
 forwards every packet to the STM32; the display ESP32-S3
@@ -18,8 +19,12 @@ and shows it. The whole path: [../docs/JOINTS_RADIO.md](../docs/JOINTS_RADIO.md)
   byte-for-byte with the base receiver, the display and the STM32.
 - **Broadcast with no ACK and no retries.** A late sample is worth less than
   the next one. Broadcast also means the node doesn't need the receivers' MACs.
-- **24 Mbit/s.** At the 1 Mbit/s default, each packet takes about 1 ms on air,
-  which would fill the channel at 1 kHz. At 24 Mbit/s it takes about 50 us.
+- **6 Mbit/s, 8.5 dBm, channel 13.** At the 1 Mbit/s default a packet takes
+  about 1 ms on air, the whole channel at 1 kHz; at 6 Mbit/s about 130 us.
+  24 Mbit/s lost far more packets on these boards. TX power is capped at
+  8.5 dBm: at the default ~20 dBm the Super Mini's frames weren't received at
+  all. Channel 13: on channels 1, 6 and 11 busy Wi-Fi held packets up 10 to
+  20 ms (bench, 2026-12-15).
 - **No clock sync.** Each sample carries its age when it was sent (`age_us`).
   The STM32's M4 works out sample time as arrival time minus a fixed link
   latency, measured once, minus the age. Ages are only a few ms long, so drift
@@ -40,7 +45,7 @@ and shows it. The whole path: [../docs/JOINTS_RADIO.md](../docs/JOINTS_RADIO.md)
 
 ## Wiring
 
-| XIAO pad | GPIO | Signal | To |
+| Pad (XIAO name) | GPIO (Super Mini label) | Signal | To |
 |---|---|---|---|
 | D8 | 8 | SCK | CLK on both AS5047P boards |
 | D9 | 9 | MISO | MISO on both (internal pull-up on) |
@@ -58,8 +63,11 @@ and shows it. The whole path: [../docs/JOINTS_RADIO.md](../docs/JOINTS_RADIO.md)
   300 mm away. Use twisted pairs, each signal twisted with a ground. The bus
   runs at 4 MHz, against the sensor's 10 MHz maximum, for margin over that
   run (`kSpiHz` in `src/main.cpp`).
-- **Antenna:** the u.FL antenna must be connected. Without it the range is
-  centimetres.
+- **Antenna:** the board's chip antenna is at the end opposite the USB-C.
+  Keep it clear of metal and of the link's aluminium; the signal moved by
+  25 dB on the bench just with how the boards lay.
+- **Super Mini pins:** GPIO8 (SCK) also drives the blue LED, and GPIO9 (MISO)
+  is the BOOT button; both are fine for SPI.
 
 ## Build and flash
 
@@ -74,7 +82,7 @@ ESP-NOW send callback changes signature in ESP-IDF 5.5.
 
 ## Status line (USB serial, once a second)
 
-Measured on the XIAO, 2026-12-12, with no encoders fitted (both read BAD):
+Measured 2026-12-12 at 24 Mbit/s, with no encoders fitted (both read BAD):
 
 ```
      7s  1002/s  tick 999..1001 us  work max 258 us  send err 0  air avg 272 max 863 us
@@ -88,7 +96,7 @@ Measured on the XIAO, 2026-12-12, with no encoders fitted (both read BAD):
 | `tick` | Shortest and longest time between timer ticks. This is the sampling jitter. |
 | `work max` | Time from the tick to `esp_now_send()` returning. Measured: about 260 us, mostly inside `esp_now_send()`. That's a quarter of each tick at top priority, which is fine. |
 | `send err` | Times `esp_now_send()` refused a packet, usually because the radio queue was full. |
-| `air` | Time from `esp_now_send()` to the send callback. **It shows whether the 24 Mbit/s rate took effect.** At 1 Mbit/s it can't be under about 1 ms. Measured: 270 us on average, so it took effect. |
+| `air` | Time from `esp_now_send()` to the send callback. At 1 Mbit/s it can't be under about 1 ms. Measured: about 270 us at 24 Mbit/s, about 370 us at 6 Mbit/s. |
 | `agc` | AS5047P gain. Mid-range (about 40 to 200) means a good magnet gap. 255 with `MAGL` means the field is too weak, the link 1 fault from 2026-12-11. |
 | `not-settled` | LF = 0. The offset loop hasn't finished, or no sensor is answering (all zeros). |
 

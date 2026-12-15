@@ -56,10 +56,17 @@ void setup(void)
     UartLink_Begin(UART_RX_PIN, UART_TX_PIN);
     Serial.println("UART link up (TX GPIO43 via R97, RX GPIO6 on J6, 921600).");
 
-    /* 2. LVGL core */
+    /* 2. Joints 2 + 3 radio BEFORE the display: Wi-Fi start-up writes to flash
+     *    (radio calibration, settings), and while flash is written the PSRAM
+     *    frame buffer is unreachable. With the RGB panel already running, its
+     *    bounce-buffer interrupt then panics ("Cache disabled but cached memory
+     *    region accessed"); seen on the board 2026-12-15. */
+    JointRx_Begin();
+
+    /* 3. LVGL core */
     lv_init();
 
-    /* 3. Display + touch via esp_lcd panel driver */
+    /* 4. Display + touch via esp_lcd panel driver */
     if (Display_Init() != 0) {
         Serial.println("FATAL: Display_Init failed — check LCD pin map");
         while (true) { delay(1000); }
@@ -69,12 +76,10 @@ void setup(void)
         /* not fatal — UI still renders, just no input */
     }
 
-    /* 4. Build the UI */
+    /* 5. Build the UI */
     Ui_Init();
     Serial.println("UI initialised. Awaiting telemetry...");
 
-    /* 5. Joints 2 + 3 radio, after the display has taken its memory. */
-    JointRx_Begin();
     s_next_jr_log_ms = millis() + 1000;
 }
 

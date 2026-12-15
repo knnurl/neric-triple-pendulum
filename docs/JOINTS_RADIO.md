@@ -13,7 +13,7 @@ Where this sits in the whole rig: [detailed diagram](img/system_detailed.svg).
 
 ```
 link 2                 base, motor end                        STM32H755
-XIAO ESP32C3  ESP-NOW  XIAO ESP32C3 (base receiver)  USART6   M4                     M7
+C3 Super Mini ESP-NOW  C3 Super Mini (base receiver) USART6   M4                     M7
 2x AS5047P  --------->  forwards every packet as    ------->  joint_uart.c        joint_est.c
 (SPI), 1 kHz  broadcast frame 0x30, one way         2 Mbaud   joint_link.c  ---->  angle, rate,
               |                                     PC7       timed samples        valid
@@ -64,22 +64,22 @@ samples' own times. It then carries the angle forward by the age (about
 
 ## Wiring
 
-**Node (XIAO on link 2):**
+**Node (ESP32-C3 Super Mini on link 2, MAC 3C:DC:75:3B:82:18):**
 - D8 SCK, D9 MISO, D10 MOSI to both AS5047P boards;
 - D1 to CSn on joint 2's board, D2 to CSn on joint 3's;
 - 3V3 and GND to both boards;
-- the u.FL antenna must be fitted;
+- keep the chip antenna clear of metal;
 - joint 3's board is about 300 mm away, so twist each signal with a ground.
 
 [More](../ESP32C3_JointNode/README.md#wiring).
 
-**Base receiver (XIAO next to the Nucleo):**
+**Base receiver (ESP32-C3 Super Mini next to the Nucleo, MAC A8:46:74:DD:EC:08):**
 
-| XIAO | Nucleo | |
+| Super Mini | Nucleo | |
 |---|---|---|
 | D6 (TX) | PC7, USART6_RX: CN7 pin 11 (D21) | data, one way |
 | GND | GND | |
-| 5V | 5V | about 100 mA; unplug this before using the XIAO's USB |
+| 5V | 5V | about 100 mA; unplug this before using the board's USB |
 
 **Display console (only status and buttons now).** This board has no UART
 header:
@@ -94,9 +94,9 @@ header:
 
 | Setting | Where | Default | Notes |
 |---|---|---|---|
-| `JR_CHANNEL` | `joint_radio_proto.h` (all copies) | 1 | Change in every copy if the channel is busy. |
+| `JR_CHANNEL` | `joint_radio_proto.h` (all copies) | 13 | Channels 1, 6 and 11 held packets up 10-20 ms on the bench (busy Wi-Fi). Change in every copy. |
 | `JR_CART_UART_BAUD` | `joint_radio_proto.h` | 2 000 000 | Exact on both ends. Change both if you change it. |
-| `JOINT_NODE_MAC` | `joint_rx.h` (receiver and display) | A8:46:74:DD:EC:08 | The node's boot line prints it. All zeros: take the first node heard. |
+| `JOINT_NODE_MAC` | `joint_rx.h` (receiver and display) | 3C:DC:75:3B:82:18 | The node's boot line prints it. All zeros: take the first node heard. |
 | `JOINT_FORWARD_TO_STM32` | `joint_rx.h` | display 0, receiver 1 (`platformio.ini`) | Set the display to 1 only to run without the base receiver. |
 | `JOINT_RADIO_LATENCY_US` | `CM4/Core/Inc/joint_link.h` | 300 | **Estimate.** Measure it. |
 | `JOINT_EST_SIGN_2`, `_3` | `CM7/Core/Inc/joint_est.h` | +1 | **Check on the rig.** |
@@ -123,11 +123,21 @@ header:
 
 ## Measured so far
 
-- **Node hardware** (XIAO, 2026-12-12, no encoders fitted):
+- **Node hardware** (2026-12-12, 24 Mbit/s, no encoders fitted):
   - 1000 samples/s, ticks 994 to 1006 µs, 0 send errors;
   - "air" averages about 270 µs, so the 24 Mbit/s rate is in effect (at
     1 Mbit/s it can't be under about 1 ms);
   - absent encoders read BAD, as designed.
+- **Radio on the bench** (2026-12-15, ESP32-C3 Super Minis, roles swapped):
+  - at the default ~20 dBm TX power nothing was received; capped at 8.5 dBm;
+  - 24 and 12 Mbit/s lost 15 to 90% of packets, 6 Mbit/s a few percent;
+  - channels 1, 6 and 11 held packets up 10 to 20 ms (busy Wi-Fi), channel 13
+    about 3 ms;
+  - result on channel 13: about 1000 packets/s, about 1 lost per second, no
+    samples lost, worst gap 4 to 12 ms, RSSI -60 dBm. The signal moved by
+    25 dB with board placement: test again on the rig (R1, R3).
+  - The display hears the node too, but loses 20 to 65% of packets (its RGB
+    screen and Wi-Fi clash); fine for showing the joints, not for control.
 - **Simulation** (`tools/joint_link_sim/run.sh`), with loss, outages, sensor
   faults, a foreign node and bad packets:
   - every counter matches the radio's truth;
@@ -146,8 +156,8 @@ header:
 
 ## Known limits
 
-- **Not yet run on hardware:** the base receiver, the display and the
-  STM32 side.
+- **Run on hardware so far:** node, base receiver and display (bench,
+  2026-12-15), STM32 firmware flashed; the receiver is not yet wired to PC7.
 - **The radio latency is still an estimate**, and the joint signs are unchecked.
 - **The node has no battery monitoring** yet: a flat cell shows as an outage.
   The plan is a divider to A0, in the node README.

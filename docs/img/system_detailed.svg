@@ -39,7 +39,7 @@
   <!-- ============ Joint node ============ -->
   <rect class="esp" x="20" y="85" width="380" height="290" rx="10"/>
   <text class="h" x="36" y="110">Joint node (on link 2)</text>
-  <text class="s" x="36" y="129">XIAO ESP32-C3 · ESP32C3_JointNode</text>
+  <text class="s" x="36" y="129">ESP32-C3 Super Mini · ESP32C3_JointNode</text>
   <rect class="sen" x="36" y="145" width="165" height="52" rx="6"/>
   <text class="lblb" x="118.5" y="166" text-anchor="middle">AS5047P · joint 2</text>
   <text class="s12" x="118.5" y="185" text-anchor="middle">CS on D1</text>
@@ -52,14 +52,14 @@
   <text class="b" x="36" y="284">sample plus the two before it, each with</text>
   <text class="b" x="36" y="302">its age in µs, so no clock sync is needed</text>
   <text class="b" x="36" y="328">Power: 1S LiPo, about 110 mA (estimate)</text>
-  <text class="s" x="36" y="348">MAC A8:46:74:DD:EC:08</text>
+  <text class="s" x="36" y="348">MAC 3C:DC:75:3B:82:18 · TX 8.5 dBm</text>
 
   <!-- radio: node to receiver -->
   <line class="radio" x1="400" y1="200" x2="598" y2="200" marker-end="url(#ar)"/>
   <text class="lblb" x="500" y="170" text-anchor="middle">ESP-NOW broadcast</text>
-  <text class="lbl" x="500" y="187" text-anchor="middle">channel 1, 24 Mbit/s</text>
+  <text class="lbl" x="500" y="187" text-anchor="middle">channel 13, 6 Mbit/s</text>
   <text class="lbl" x="500" y="222" text-anchor="middle">1000 packets/s</text>
-  <text class="lbl" x="500" y="239" text-anchor="middle">air ≈ 270 µs, measured</text>
+  <text class="lbl" x="500" y="239" text-anchor="middle">air ≈ 130 µs per packet</text>
 
   <!-- radio: node to display -->
   <line class="radio" x1="210" y1="375" x2="210" y2="428" marker-end="url(#ar)"/>
@@ -69,7 +69,7 @@
   <!-- ============ Base receiver ============ -->
   <rect class="esp" x="600" y="85" width="360" height="215" rx="10"/>
   <text class="h" x="616" y="110">Base receiver (next to the Nucleo)</text>
-  <text class="s" x="616" y="129">XIAO ESP32-C3 · ESP32C3_CartReceiver</text>
+  <text class="s" x="616" y="129">ESP32-C3 Super Mini · ESP32C3_CartReceiver</text>
   <text class="b" x="616" y="156">Accepts only the pinned node MAC</text>
   <text class="b" x="616" y="176">Drops repeats, counts lost samples</text>
   <text class="b" x="616" y="196">Adds its own delay (fwd_us) and the RSSI</text>
@@ -79,7 +79,7 @@
   <text class="s" x="616" y="280">Unplug the 5 V wire before using its USB.</text>
 
   <!-- receiver to M4 -->
-  <text class="lblb" x="772" y="350">UART: D6 → PC7 (USART6 RX)</text>
+  <text class="lblb" x="772" y="350">UART: GPIO21 → PC7 (USART6 RX)</text>
   <text class="lbl" x="772" y="368">2 Mbaud, one way</text>
   <text class="lbl" x="772" y="386">1000 frames/s, 43 B ≈ 215 µs each</text>
 

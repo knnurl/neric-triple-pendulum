@@ -114,7 +114,7 @@ The simulated STM32 checks:
 
 **What it can't tell you:**
 - real radio loss and latency;
-- whether the 24 Mbit/s rate takes effect;
+- whether the radio rate takes effect;
 - SPI signal integrity;
 - RGB panel interaction;
 - FreeRTOS priorities on the chips.
