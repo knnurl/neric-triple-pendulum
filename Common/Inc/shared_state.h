@@ -164,8 +164,9 @@ typedef struct {
                                              without consuming cmd_set_mode (arch review F10:
                                              acting on the sticky byte replayed the last mode
                                              request on every unrelated command). */
-    volatile uint8_t  cmd_zero_upright;   /* M4 sets to 1 to capture the pendulum upright zero
-                                             (operator holds link 1 vertical); M7 clears on entry.
+    volatile uint8_t  cmd_zero_upright;   /* M4 sets to capture the pendulum upright zero; M7
+                                             clears on entry. 1: link 1 held upright. 2: link 1
+                                             hanging at rest (offset taken 180 deg from it).
                                              (Byte was cmd_index_search — removed with the switch
                                              to the ODrive S1 onboard absolute encoder.) */
     volatile uint8_t  ctrl_src;           /* 0 = POT owns motor_command in POT_POSITION/POT_VELOCITY

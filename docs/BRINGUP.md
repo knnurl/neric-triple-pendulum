@@ -102,9 +102,13 @@ panel: they must stay at 0. If they climb, lower the SPI1 clock.
 
 ## 5. Estimator (U3)
 
-1. Home, hold link 1 upright, Zero θ.
-2. Tip it towards the far end: θ must read positive. If not, use Flip sign
-   in the panel, then set `STATE_EST_THETA_SIGN`.
+1. Home, let link 1 hang still, press Zero θ (hanging). Upright stays
+   θ = 0: the firmware takes it 180° from the hanging reading, so θ now
+   reads ±180°. (The ESP32 display's ZERO button still expects link 1
+   held upright.)
+2. Swing link 1's free end towards the far end: θ must read positive
+   (about +170° from hanging). If not, use Flip sign in the panel, then set
+   `STATE_EST_THETA_SIGN`.
 3. Record a free swing: `id_logger('free')`.
 
 **Pass:** clean θ and θ̇, no ring drops.
@@ -190,8 +194,9 @@ The radio joints aren't needed for this.
 1. **Signs.** Hold link 1 still and tip link 2 towards the far end: joint 2
    must read positive. Same for link 3. Otherwise set `JOINT_EST_SIGN_2/3`
    to −1.
-2. **Zero.** Hold the whole chain straight up and press Zero θ. That zeroes
-   link 1 and joints 2 and 3.
+2. **Zero.** Let the whole chain hang straight and still, and press Zero θ
+   (hanging). That zeroes link 1 (upright = 180° from here) and joints 2
+   and 3 (straight hanging is the same as straight up for them).
 3. **Radio latency.** Mount a radio encoder's magnet on the same turning
    shaft as the wired joint 1 encoder. Log both, fit the time offset between
    them, and set `JOINT_RADIO_LATENCY_US` (300 µs estimate now).

@@ -270,10 +270,11 @@ void PotCtrl_Tick(void)
         /* Zero-upright request: capture the pendulum vertical reference for
          * the state estimator (operator is holding link 1 upright). Any
          * non-moving state; instant. */
-        if (g_shared.cmd_zero_upright) {
+        uint8_t zero_how = g_shared.cmd_zero_upright;   /* 1 upright, 2 hanging */
+        if (zero_how) {
             g_shared.cmd_zero_upright = 0u;
             if (s_state == POT_STATE_IDLE || s_state == POT_STATE_EXTERNAL) {
-                StateEst_ZeroUpright();
+                StateEst_ZeroUpright(zero_how == 2u);
                 JointEst_ZeroStraight();   /* joints 2 + 3: hold the chain straight */
             }
         }

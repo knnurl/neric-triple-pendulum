@@ -21,8 +21,9 @@
  *                JOINT_EST_MAX_HOLD_US.
  *
  *  Straight zero: captured together with link 1's upright zero (GUI
- *  "Zero θ" -> StateEst_ZeroUpright + JointEst_ZeroStraight), so hold the
- *  whole chain straight up when pressing it. RAM only.
+ *  "Zero θ" -> StateEst_ZeroUpright + JointEst_ZeroStraight), so the whole
+ *  chain must be straight when pressing it: held up, or hanging at rest
+ *  (straight either way, so the joint zeros are the same). RAM only.
  *
  *  valid[j]: the joint's newest sample is good (no JR_RAW_BAD) and younger
  *  than JOINT_EST_STALE_US. Nothing acts on it yet. A controller that uses

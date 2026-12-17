@@ -22,7 +22,8 @@
  *  in for stages 2/3 without touching callers.
  *
  *  Upright zero: theta is measured relative to an offset captured while the
- *  operator holds link 1 vertical (GUI "Zero θ" -> cmd_zero_upright). RAM
+ *  operator holds link 1 upright, or lets it hang at rest with the offset
+ *  taken 180 deg from it (GUI "Zero θ" -> cmd_zero_upright). RAM
  *  only — re-zero after every boot. Estimates are not "valid" until zeroed.
  *
  *  Contexts: StateEst_Tick runs in the TIM7 control-loop ISR (1 kHz decimated
@@ -77,9 +78,11 @@ void StateEst_Init(void);
  * g_shared.cart_position / cart_velocity for telemetry. */
 void StateEst_Tick(void);
 
-/* Capture the upright zero at the current link-1 angle (operator holds the
- * link vertical). Main-loop context. */
-void StateEst_ZeroUpright(void);
+/* Capture the upright zero from the current link-1 angle. hanging = false:
+ * the operator holds the link upright. hanging = true: the link hangs at
+ * rest and upright is taken 180 deg from it (theta then reads +-180 deg).
+ * Main-loop context. */
+void StateEst_ZeroUpright(bool hanging);
 
 bool StateEst_IsZeroed(void);
 

@@ -163,12 +163,15 @@ static void apply_home(void)
     s_apply_cnt++;
 }
 
-static void apply_zero_upright(void)
+static void apply_zero_upright(const uint8_t *payload, size_t payload_len)
 {
     /* Capture the pendulum upright reference (state_est.c). Request-flag
-     * pattern; M7 clears on entry. */
+     * pattern; M7 clears on entry. Optional u8 payload: 1 = link 1 is
+     * hanging at rest (zero is taken 180 deg from it); none or 0 = held
+     * upright, as before. */
+    uint8_t how = (payload_len >= 1u && payload[0] == 1u) ? 2u : 1u;
     taskENTER_CRITICAL();
-    g_shared.cmd_zero_upright = 1u;
+    g_shared.cmd_zero_upright = how;
     g_shared.command_seq++;
     taskEXIT_CRITICAL();
     s_apply_cnt++;
@@ -281,7 +284,7 @@ static void udp_rx_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     case MATLAB_CMD_CLEAR_ERRORS: apply_clear_errors();                      break;
     case MATLAB_CMD_SET_CTRL_SRC: apply_set_ctrl_src(payload, payload_len);  break;
     case MATLAB_CMD_HOME:         apply_home();                              break;
-    case MATLAB_CMD_ZERO_UPRIGHT: apply_zero_upright();                      break;
+    case MATLAB_CMD_ZERO_UPRIGHT: apply_zero_upright(payload, payload_len);  break;
     case MATLAB_CMD_SYSID_RUN:    apply_sysid_run(payload, payload_len);     break;
     case MATLAB_CMD_SDO:          apply_sdo(payload, payload_len);           break;
     default:

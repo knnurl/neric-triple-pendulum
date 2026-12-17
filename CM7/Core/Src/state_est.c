@@ -20,7 +20,7 @@
 /* ---- Module state (written in ISR context unless noted) ----------------- */
 static state_est_t s_est = {0};
 
-static float s_theta_offset = 0.0f;   /* raw angle at upright (ZeroUpright) */
+static float s_theta_offset = 0.0f;   /* raw angle at upright (ZeroUpright; maybe from hanging + pi) */
 static bool  s_zeroed       = false;
 static float s_theta_prev   = 0.0f;   /* previous zeroed angle, for FD */
 static bool  s_have_prev    = false;
@@ -93,14 +93,16 @@ void StateEst_Tick(void)
     s_theta_prev = theta;
 }
 
-void StateEst_ZeroUpright(void)
+void StateEst_ZeroUpright(bool hanging)
 {
     /* Main-loop context: swap the offset and restart the velocity filter
      * atomically w.r.t. the control ISR (a step in theta must not shock
-     * theta_dot through the FD). */
-    float raw = g_shared.link_angle_rad[0];
+     * theta_dot through the FD). Hanging: upright is half a turn away, so
+     * theta reads +-180 deg here whatever STATE_EST_THETA_SIGN is. */
+    float raw    = g_shared.link_angle_rad[0];
+    float offset = hanging ? wrap_pi(raw + M_PI_F) : raw;
     __disable_irq();
-    s_theta_offset = raw;
+    s_theta_offset = offset;
     s_zeroed       = true;
     s_have_prev    = false;
     s_vx1 = s_vx2 = s_vy1 = s_vy2 = 0.0f;
