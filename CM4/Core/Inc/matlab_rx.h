@@ -98,7 +98,7 @@ extern "C" {
  * larger of the two — the rail travel — or "Far end" (= RAIL_TRAVEL_REV) is
  * range-rejected as UDP_RX_BADLEN. pot_ctrl re-clamps velocity to VEL_MAX and
  * position through the rail soft limits, so the wider bound is safe here. */
-#define MATLAB_SETPOINT_MAX_ABS   12.0f   /* = RAIL_TRAVEL_REV (rail_limits.h) */
+#define MATLAB_SETPOINT_MAX_ABS   15.0f   /* = RAIL_TRAVEL_REV (rail_limits.h) */
 #define MATLAB_GAIN_DELTA_MAX     1.0f    /* per-message nudge */
 #define MATLAB_GAIN_TOTAL_MAX     50.0f   /* accumulated |gain delta| ceiling */
 #define MATLAB_GAIN_INDEX_MAX     5u

@@ -69,7 +69,7 @@ extern "C" {
 
 /* Rail geometry (revolutions, rail frame: 0 = homing-switch (RAIL_SW_HOME_REF)
  * trigger point, which sits inboard of the home-end wall). */
-#define RAIL_TRAVEL_REV          12.0f   /* homing switch -> far end; MEASURE ON BENCH */
+#define RAIL_TRAVEL_REV          15.0f   /* homing switch -> far end; measured on the rig 2026-12-17 */
 #define RAIL_SOFT_MARGIN_REV     0.5f    /* soft limit inset from each end */
 #define RAIL_HARD_MARGIN_REV     0.15f   /* sw hard limit inset from each end */
 #define RAIL_BACKOFF_REV         0.30f   /* re-arm hold point inside a hard limit */
