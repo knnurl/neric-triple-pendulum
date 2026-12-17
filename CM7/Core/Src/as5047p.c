@@ -7,10 +7,11 @@
  *          unchanged — only the register semantics (ANGLECOM / ERRFL) and
  *          naming differ.
  *
- *  Timing budget at 6.25 MHz SCK:
- *      Per encoder: CS setup (~0.7 us) + 16-bit shift (2.56 us)
- *                 + CS hold/high time (~0.7 us) + HAL overhead (~1 us) ≈ 5 us
- *      All three sequential: ~15 us — trivial inside the 1 ms read cadence
+ *  Timing budget at 1.5625 MHz SCK (lowered from 6.25 MHz 2026-12-15: the
+ *  ~1.5 m cart cable gave ~3% parity/EF rejects at 6.25):
+ *      Per encoder: CS setup (~0.7 us) + 16-bit shift (10.24 us)
+ *                 + CS hold/high time (~0.7 us) + HAL overhead (~1 us) ≈ 13 us
+ *      All three sequential: ~40 us — fine inside the 1 ms read cadence
  *      (control_loop.c decimates encoder reads to 1 kHz).
  ******************************************************************************
  */
@@ -34,8 +35,8 @@ extern SPI_HandleTypeDef hspi1;
 /* 2π / 16384 — scale from 14-bit raw to radians. */
 #define AS5047P_LSB_RAD   (6.28318530717958647692f / 16384.0f)
 
-/* Per-transaction timeout (HAL ticks ≈ ms). One 16-bit frame at 6.25 MHz is
- * ~2.6 us; 1 ms only trips if the SPI peripheral or clock is broken.
+/* Per-transaction timeout (HAL ticks ≈ ms). One 16-bit frame at 1.5625 MHz
+ * is ~10 us; 1 ms only trips if the SPI peripheral or clock is broken.
  *
  * ⚠ KNOWN LIMITATION (arch review F12, fix deliberately deferred): this
  * timeout is ILLUSORY in the caller's actual context. The blocking read

@@ -21,8 +21,8 @@
  *  Reads are sequential: assert CS_n, one polled 16-bit transaction, deassert.
  *  The AS5047P tri-states MISO while its CS is high, so multi-drop works.
  *
- *  SPI requirements: Mode 1 (CPOL=0, CPHA=2nd edge), SCK <= 10 MHz (6.25 MHz
- *  configured), 16-bit frames MSB first.
+ *  SPI requirements: Mode 1 (CPOL=0, CPHA=2nd edge), SCK <= 10 MHz (1.5625 MHz
+ *  configured: the cart cable is ~1.5 m), 16-bit frames MSB first.
  *
  *  Frame format (identical to AS5048A):
  *      Command:  [15]=parity (even) [14]=R/W (1=read) [13:0]=address
@@ -92,7 +92,7 @@ extern "C" {
  * Call from USER CODE 2 in main, after MX_SPI1_Init. */
 void AS5047P_Init(void);
 
-/* Sequential polled read of all AS5047P_NUM_ENC encoders (~5 us each at 6.25 MHz).
+/* Sequential polled read of all AS5047P_NUM_ENC encoders (~13 us each at 1.5625 MHz).
  * Returns true if all SPI transactions completed; false on HAL error/timeout
  * (sets M7_FAULT_SPI_TIMEOUT, keeps last-known raw values).
  * Frames failing parity, flagged EF, or reading all-zero (dead bus) keep the

@@ -131,7 +131,7 @@ void ControlLoop_Tick(void)
 
     /* --- Step 3: read the SPI1 AS5047P encoders (sequential polled SPI) --
      * AS5047P_NUM_ENC of them, now 1 (link 1; joints 2 + 3 come from the
-     * radio, JointEst_Tick below). ~15 us for three at 6.25 MHz SCK,
+     * radio, JointEst_Tick below). ~13 us each at 1.5625 MHz SCK,
      * decimated to every 5th tick (1 kHz).
      * On timeout, sets M7_FAULT_SPI_TIMEOUT and we keep last-known angles. */
     bool est_tick = false;

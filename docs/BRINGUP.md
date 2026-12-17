@@ -78,11 +78,12 @@ gap too big or magnet missing.
 **Pass:** Encoder chip green, AGC 40 to 180, MAGL clear.
 
 **The cable.** The Nucleo is fixed at the motor end, so joint 1's encoder
-(SPI1 at 6.25 MHz: SCK, MISO, MOSI, CS, 3V3, GND) runs up to about 1.5 m
+(SPI1 at 1.5625 MHz: SCK, MISO, MOSI, CS, 3V3, GND) runs up to about 1.5 m
 in a cable that moves with the cart. Twist each signal with a ground, or use
 shielded cable, and keep it in the cable carrier. Then move the cart end to
 end by hand and watch the encoder error counts (parity, EF, dead) in the
-panel: they must stay at 0. If they climb, lower the SPI1 clock.
+panel: they must stay at 0. If they climb, lower the SPI1 clock further
+(prescaler 64 now; 6.25 MHz gave about 3% rejects on this cable).
 
 ## 4. Rail ends (U9)
 
