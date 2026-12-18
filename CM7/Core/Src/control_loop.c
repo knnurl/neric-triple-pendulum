@@ -214,6 +214,9 @@ void ControlLoop_Tick(void)
         if (mode == CTRL_MODE_POT_POSITION && against(s_away, cmd - motor_pos_now)) cmd = motor_pos_now;
         if (mode == CTRL_MODE_POT_VELOCITY && against(s_away, cmd))                 cmd = 0.0f;
     }
+    /* Velocity jog: flat cap until the rail is zeroed, then slow down across the taper zone before each
+     * soft limit and stop at it (RailLimits_LimitVel). Pot and panel alike. */
+    if (mode == CTRL_MODE_POT_VELOCITY) cmd = RailLimits_LimitVel(motor_pos_now, cmd);
 
 #if CTRL_INPUT_ACCEL
     /* Reset the velocity-command integrator whenever we are NOT streaming

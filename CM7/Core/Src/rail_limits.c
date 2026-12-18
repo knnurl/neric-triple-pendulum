@@ -207,6 +207,23 @@ int RailLimits_AllowedDir(float motor_pos)
     return 0;
 }
 
+float RailLimits_LimitVel(float motor_pos, float vel)
+{
+    if (!s_homed || s_homing) {
+        if (vel >  RAIL_UNHOMED_VEL_REV_S) vel =  RAIL_UNHOMED_VEL_REV_S;
+        if (vel < -RAIL_UNHOMED_VEL_REV_S) vel = -RAIL_UNHOMED_VEL_REV_S;
+        return vel;
+    }
+    float rail = motor_pos - s_home_ref;
+    float dist = (vel > 0.0f) ? (SOFT_MAX - rail) : (rail - SOFT_MIN);   /* to the end it heads for */
+    if (dist <= 0.0f) return 0.0f;
+    float lim = RAIL_SLEW_REV_S * dist / RAIL_TAPER_ZONE_REV;
+    if (lim < RAIL_VEL_FLOOR_REV_S) lim = RAIL_VEL_FLOOR_REV_S;
+    if (vel >  lim) vel =  lim;
+    if (vel < -lim) vel = -lim;
+    return vel;
+}
+
 bool RailLimits_StartHoming(uint32_t timeout_ms)
 {
     if (s_state != RL_NORMAL) return false;   /* resolve trips first */

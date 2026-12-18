@@ -84,6 +84,12 @@ extern "C" {
 #define RAIL_TAPER_ZONE_REV      1.0f
 #define RAIL_TAPER_MIN           0.15f
 
+/* Velocity-mode limits (RailLimits_LimitVel, 2026-12-18). Unhomed there is no
+ * rail frame, so no taper: a flat cap. Homed, the same taper zone as above,
+ * with a creep floor so the cart still reaches the soft limit. */
+#define RAIL_UNHOMED_VEL_REV_S   1.0f    /* |v| cap until the rail is zeroed */
+#define RAIL_VEL_FLOOR_REV_S     0.2f    /* taper floor, up to the soft limit */
+
 /* Hard-limit recovery timing. */
 #define RAIL_DWELL_MS            300u    /* power-off dwell after a trip */
 #define RAIL_CLEAR_GAP_MS        50u     /* Clear_Errors -> re-arm gap (phys trip) */
@@ -140,6 +146,14 @@ bool RailLimits_IsHomed(void);
  * The control loop applies it to every command it sends (position, velocity, torque). Homing is exempt while it
  * creeps onto the home switch. ISR context. */
 int  RailLimits_AllowedDir(float motor_pos);
+
+/* Velocity limit for POT_VELOCITY, every 5 kHz tick (ISR-safe). Unhomed or
+ * homing: |v| <= RAIL_UNHOMED_VEL_REV_S. Homed, towards an end: |v| <=
+ * RAIL_SLEW_REV_S * (distance to that soft limit / RAIL_TAPER_ZONE_REV), not
+ * below RAIL_VEL_FLOOR_REV_S, and 0 at or past the soft limit. Only the end
+ * the velocity heads for counts, so driving away from an end is never held
+ * back by it. Returns the limited velocity. */
+float RailLimits_LimitVel(float motor_pos, float vel);
 
 /* Frame conversions (only meaningful once homed). */
 float RailLimits_MotorToRail(float motor_pos);
