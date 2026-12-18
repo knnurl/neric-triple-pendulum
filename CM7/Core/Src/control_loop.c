@@ -80,12 +80,22 @@ static float s_vel_cmd = 0.0f;
  * [rev/s^2], integrated here into the streamed velocity command (ZOH accel
  * between 1 kHz controller updates -> velocity ramps smoothly at 5 kHz).
  * The clamp is a hard safety bound independent of the controllers. */
+/* Drive-away-only direction for this tick (RailLimits_AllowedDir): set before the mode dispatch. */
+static int s_away = 0;
+static inline bool against(int away, float dir_value)
+{
+    return away == 2 || (away > 0 && dir_value < 0.0f) || (away < 0 && dir_value > 0.0f);
+}
+
 static inline int ctrl_send_u(float u)
 {
+    /* Torque (or accel) pushing further into an active rail end is refused. */
+    if (against(s_away, u)) u = 0.0f;
 #if CTRL_INPUT_ACCEL
     s_vel_cmd += u * (1.0f / (float)CONTROL_LOOP_HZ);
     if (s_vel_cmd >  CTRL_VEL_CMD_MAX_REV_S) s_vel_cmd =  CTRL_VEL_CMD_MAX_REV_S;
     if (s_vel_cmd < -CTRL_VEL_CMD_MAX_REV_S) s_vel_cmd = -CTRL_VEL_CMD_MAX_REV_S;
+    if (against(s_away, s_vel_cmd)) s_vel_cmd = 0.0f;   /* accel path: gate the velocity actually sent */
     return Odrive_SetInputVel(s_vel_cmd, 0.0f);
 #else
     return Odrive_SetInputTorque(u);
@@ -194,6 +204,16 @@ void ControlLoop_Tick(void)
     uint8_t mode = g_shared.controller_mode;
     float   cmd  = g_shared.motor_command;
     if (!link_ok) { mode = CTRL_MODE_IDLE; cmd = 0.0f; }
+
+    /* Drive-away-only at a rail end (rail_limits.h): while an end switch reads pressed, or the cart is past the
+     * software hard limit, nothing may push further into that end. Position targets hold where the cart is,
+     * velocities and torques in the wrong direction become 0. Driving away is always allowed. */
+    float motor_pos_now = Odrive_GetMotorPos();
+    s_away = RailLimits_AllowedDir(motor_pos_now);
+    if (s_away != 0) {
+        if (mode == CTRL_MODE_POT_POSITION && against(s_away, cmd - motor_pos_now)) cmd = motor_pos_now;
+        if (mode == CTRL_MODE_POT_VELOCITY && against(s_away, cmd))                 cmd = 0.0f;
+    }
 
 #if CTRL_INPUT_ACCEL
     /* Reset the velocity-command integrator whenever we are NOT streaming

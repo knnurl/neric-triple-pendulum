@@ -134,6 +134,13 @@ bool RailLimits_StartHoming(uint32_t timeout_ms);
 
 bool RailLimits_IsHomed(void);
 
+/* Drive-away-only gate (2026-12-18). An end is "active" while its switch reads pressed (debounced) or while the
+ * homed cart is past the software hard limit there. Returns the only direction the motor may be driven:
+ * +1 = away from home only, -1 = towards home only, 0 = no restriction, 2 = both ends active (no motion).
+ * The control loop applies it to every command it sends (position, velocity, torque). Homing is exempt while it
+ * creeps onto the home switch. ISR context. */
+int  RailLimits_AllowedDir(float motor_pos);
+
 /* Frame conversions (only meaningful once homed). */
 float RailLimits_MotorToRail(float motor_pos);
 float RailLimits_RailToMotor(float rail_pos);

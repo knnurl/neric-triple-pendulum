@@ -189,6 +189,24 @@ void RailLimits_Init(void)
 
 bool RailLimits_IsHomed(void) { return s_homed; }
 
+int RailLimits_AllowedDir(float motor_pos)
+{
+    bool home_blk = false, far_blk = false;
+#if RAIL_HOME_SWITCH_WIRED
+    home_blk = (s_cnt_home >= RAIL_SW_DEBOUNCE_TICKS) && !s_homing;   /* homing creeps onto it on purpose */
+    far_blk  = (s_cnt_far  >= RAIL_SW_DEBOUNCE_TICKS);
+#endif
+    if (s_homed && !s_homing) {
+        float rail = motor_pos - s_home_ref;
+        if (rail <= HARD_MIN) home_blk = true;
+        if (rail >= HARD_MAX) far_blk  = true;
+    }
+    if (home_blk && far_blk) return 2;
+    if (home_blk) return +1;      /* rail and motor positive = away from home */
+    if (far_blk)  return -1;
+    return 0;
+}
+
 bool RailLimits_StartHoming(uint32_t timeout_ms)
 {
     if (s_state != RL_NORMAL) return false;   /* resolve trips first */
