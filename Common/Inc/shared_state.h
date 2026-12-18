@@ -310,6 +310,15 @@ typedef struct {
                                             stops panel-driven runs when it stops
                                             moving (pot_ctrl.c, M7_FAULT_LINK_LOST) */
 
+    /* --- Panel jog profile (appended 2026-12-18) ----------------------- *
+     * M4 (matlab_rx.c, JOG_PROFILE) writes, the M7 (pot_ctrl.c) reads every
+     * tick, for REMOTE jogs only: the pot keeps its own fixed values. 0 means
+     * the default (no ramp, RAIL_SLEW_REV_S, instant). */
+    volatile float    jog_vel_ramp;      /* rev/s^2, velocity jog ramp; 0 = step */
+    volatile float    jog_pos_vmax;      /* rev/s, position jog top speed; 0 = RAIL_SLEW_REV_S */
+    volatile float    jog_pos_accel;     /* rev/s^2, position jog speed-up; 0 = instant */
+    volatile float    jog_pos_decel;     /* rev/s^2, position jog slow-down; 0 = instant */
+
 } SharedState_t;
 
 /* The whole struct must fit the 4 KB D2 SRAM3 window mapped by both linker

@@ -66,6 +66,30 @@ static void apply_set_mode(const uint8_t *payload, size_t payload_len)
     s_apply_cnt++;
 }
 
+/* Panel jog profile: plain parameters, each one float the M7 reads on its
+ * own, so no handshake. All four are range-checked before any is stored. */
+static void apply_jog_profile(const uint8_t *payload, size_t payload_len)
+{
+    if (payload_len < 4u * sizeof(float)) { s_bad_len_cnt++; return; }
+    float v[4];
+    memcpy(v, payload, sizeof(v));
+    for (int i = 0; i < 4; i++) {
+        float hi = (i == 1) ? MATLAB_JOG_VMAX_MAX : MATLAB_JOG_RATE_MAX;
+        if (!(v[i] >= 0.0f && v[i] <= hi)) {
+            s_range_cnt++;
+            taskENTER_CRITICAL();
+            g_shared.m4_fault_flags |= M4_FAULT_UDP_RX_BADLEN;   /* RMW: serialize vs other M4 writers */
+            taskEXIT_CRITICAL();
+            return;
+        }
+    }
+    g_shared.jog_vel_ramp  = v[0];
+    g_shared.jog_pos_vmax  = v[1];
+    g_shared.jog_pos_accel = v[2];
+    g_shared.jog_pos_decel = v[3];
+    s_apply_cnt++;
+}
+
 static void apply_set_setpoint(const uint8_t *payload, size_t payload_len)
 {
     if (payload_len < sizeof(float)) { s_bad_len_cnt++; return; }
@@ -289,6 +313,7 @@ static void udp_rx_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     case MATLAB_CMD_SYSID_RUN:    apply_sysid_run(payload, payload_len);     break;
     case MATLAB_CMD_SDO:          apply_sdo(payload, payload_len);           break;
     case MATLAB_CMD_KEEPALIVE:    break;                                     /* counted above */
+    case MATLAB_CMD_JOG_PROFILE:  apply_jog_profile(payload, payload_len);   break;
     default:
         s_bad_cmd_cnt++;
         break;

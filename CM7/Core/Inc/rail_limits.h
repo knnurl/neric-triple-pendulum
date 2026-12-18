@@ -139,6 +139,11 @@ void RailLimits_Init(void);
 bool RailLimits_StartHoming(uint32_t timeout_ms);
 
 bool RailLimits_IsHomed(void);
+/* Drop the rail zero. Called every control tick while the ODrive heartbeat is
+ * missing: the zero is the ODrive's motor position at Home, and an ODrive
+ * reboot restarts that count, so the old zero would point somewhere else
+ * (seen 2026-12-18). ISR-safe. */
+void RailLimits_Unhome(void);
 
 /* Drive-away-only gate (2026-12-18). An end is "active" while its switch reads pressed (debounced) or while the
  * homed cart is past the software hard limit there. Returns the only direction the motor may be driven:
@@ -167,6 +172,15 @@ float RailLimits_SoftMax(void);
  * under the tapered slew limit (call at the pot_ctrl 100 Hz tick; dt_s is
  * the tick period). Returns the MOTOR-frame target to send to the ODrive. */
 float RailLimits_ClampTarget(float rail_desired, float *rail_cmd_io, float dt_s);
+
+/* ClampTarget with a trapezoid (panel position jog, 2026-12-18): top speed
+ * vmax (same soft-approach taper), speeding up at accel and slowing at decel,
+ * braking in time to stop at the target. accel or decel <= 0: that change is
+ * instant (accel = decel = 0 is exactly ClampTarget at vmax). *rail_vel_io is
+ * the profile's own speed: zero it whenever *rail_cmd_io is reset. The command
+ * never leaves the soft band. Returns the MOTOR-frame target. */
+float RailLimits_ProfileTarget(float rail_desired, float *rail_cmd_io, float *rail_vel_io,
+                               float vmax, float accel, float decel, float dt_s);
 
 /* Hard-limit supervisor. Call every control-loop cycle from the TIM7 ISR,
  * BEFORE the CAN dispatch (re-arm rewrites motor_command/controller_mode

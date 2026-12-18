@@ -301,6 +301,7 @@ bool Odrive_TakeStatus(odrive_status_t *out)
 float    Odrive_GetMotorPos(void)    { return s_motor_pos; }
 float    Odrive_GetMotorVel(void)    { return s_motor_vel; }
 uint32_t Odrive_GetMotorPosSeq(void) { return s_motor_pos_seq; }
+bool     Odrive_LinkAlive(void)      { return s_link_alive; }
 
 uint32_t Odrive_GetAxisError(void)   { return s_status.axis_error; }
 uint8_t  Odrive_GetAxisState(void)   { return s_status.axis_state; }

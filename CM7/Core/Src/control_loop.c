@@ -203,7 +203,7 @@ void ControlLoop_Tick(void)
 
     uint8_t mode = g_shared.controller_mode;
     float   cmd  = g_shared.motor_command;
-    if (!link_ok) { mode = CTRL_MODE_IDLE; cmd = 0.0f; }
+    if (!link_ok) { mode = CTRL_MODE_IDLE; cmd = 0.0f; RailLimits_Unhome(); }   /* an ODrive reboot restarts its position count */
 
     /* Drive-away-only at a rail end (rail_limits.h): while an end switch reads pressed, or the cart is past the
      * software hard limit, nothing may push further into that end. Position targets hold where the cart is,

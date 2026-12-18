@@ -124,6 +124,8 @@ bool Odrive_TakeStatus(odrive_status_t *out);
 float    Odrive_GetMotorPos(void);
 float    Odrive_GetMotorVel(void);
 uint32_t Odrive_GetMotorPosSeq(void);
+/* Heartbeat seen within ODRIVE_HEARTBEAT_TIMEOUT_MS, as of the last Odrive_Tick. */
+bool     Odrive_LinkAlive(void);
 
 /* Latest heartbeat-reported axis error / state (single-word atomic reads;
  * written by the RX ISR). Run-time supervision inputs for the controllers —

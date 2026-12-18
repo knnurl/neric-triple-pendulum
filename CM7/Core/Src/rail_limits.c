@@ -188,6 +188,7 @@ void RailLimits_Init(void)
  * ===================================================================== */
 
 bool RailLimits_IsHomed(void) { return s_homed; }
+void RailLimits_Unhome(void)   { s_homed = false; }
 
 int RailLimits_AllowedDir(float motor_pos)
 {
@@ -232,6 +233,13 @@ bool RailLimits_StartHoming(uint32_t timeout_ms)
      * refused Home must never leave a stale frame for recovery or jogs. */
     s_homed = false;
     g_shared.m7_fault_flags &= ~(uint32_t)M7_FAULT_HOME_FAIL;
+
+    /* No ODrive, no motor position to zero on (2026-12-18). */
+    if (!Odrive_LinkAlive()) {
+        g_shared.m7_fault_flags |= M7_FAULT_HOME_FAIL;
+        publish_rail_state();
+        return false;
+    }
 
 #if RAIL_HOME_SWITCH_WIRED
     /* The homing input reads HIGH when pressed OR when the switch is unplugged
@@ -338,6 +346,56 @@ float RailLimits_ClampTarget(float rail_desired, float *rail_cmd_io, float dt_s)
     else                 cur  = d;
 
     *rail_cmd_io = cur;
+    return RailLimits_RailToMotor(cur);
+}
+
+float RailLimits_ProfileTarget(float rail_desired, float *rail_cmd_io, float *rail_vel_io,
+                               float vmax, float accel, float decel, float dt_s)
+{
+    float d = rail_desired;
+    if (d < SOFT_MIN) d = SOFT_MIN;
+    if (d > SOFT_MAX) d = SOFT_MAX;
+    float cur = *rail_cmd_io, v = *rail_vel_io;
+    float err = d - cur;
+
+    /* Top speed, tapered before the soft limit it heads for (as ClampTarget). */
+    float dist_to_limit = (err > 0.0f) ? (SOFT_MAX - cur) : (cur - SOFT_MIN);
+    float taper = dist_to_limit / RAIL_TAPER_ZONE_REV;
+    if (taper < RAIL_TAPER_MIN) taper = RAIL_TAPER_MIN;
+    if (taper > 1.0f) taper = 1.0f;
+    float vcap = vmax * taper;
+    /* No faster than still stops at the target: braking at decel in whole
+     * ticks (v^2/2a + v*dt/2 = |err|), and never past it within this tick. */
+    float vstop = fabsf(err) / dt_s;
+    if (decel > 0.0f) {
+        float u = decel * dt_s;
+        vstop = fminf(vstop, u * (sqrtf(0.25f + 2.0f * fabsf(err) / (u * dt_s)) - 0.5f));
+    }
+    float vgoal = (err >= 0.0f ? 1.0f : -1.0f) * fminf(vcap, vstop);
+
+    /* Speed up at accel, slow down (or reverse) at decel; 0 = at once. */
+    float dv = vgoal - v;
+    bool  up = (fabsf(vgoal) > fabsf(v)) && (vgoal * v >= 0.0f);
+    float rate = up ? accel : decel;
+    if (rate > 0.0f) {
+        float m = rate * dt_s;
+        if (dv >  m) dv =  m;
+        if (dv < -m) dv = -m;
+    }
+    v += dv;
+
+    float step = v * dt_s;
+    if ((step * err > 0.0f && fabsf(step) >= fabsf(err)) || (v == 0.0f && fabsf(err) < 1e-4f)) {
+        cur = d; v = 0.0f;                         /* arrived */
+    } else {
+        cur += step;
+    }
+    /* Never outside the soft band, even mid-reversal with a slow decel. */
+    if (cur < SOFT_MIN) { cur = SOFT_MIN; v = 0.0f; }
+    if (cur > SOFT_MAX) { cur = SOFT_MAX; v = 0.0f; }
+
+    *rail_cmd_io = cur;
+    *rail_vel_io = v;
     return RailLimits_RailToMotor(cur);
 }
 
@@ -525,7 +583,7 @@ void RailLimits_Tick(float motor_pos, uint32_t now_ms)
         /* The recovery is an unslewed position step: only allow a short one.
          * A long one means the zero is stale or the wrong switch fired. */
         float rail_now = motor_pos - s_home_ref;
-        if (fabsf(backoff_rail - rail_now) > RAIL_RECOVER_MAX_REV) {
+        if (!s_homed || fabsf(backoff_rail - rail_now) > RAIL_RECOVER_MAX_REV) {   /* zero dropped (ODrive lost) or stale */
             (void)Odrive_SetAxisState(ODRIVE_AXIS_STATE_IDLE);
             g_shared.m7_fault_flags |= M7_FAULT_RAIL_CHECK;
             s_homed = false;

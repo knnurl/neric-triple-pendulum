@@ -90,6 +90,9 @@ extern "C" {
 #define MATLAB_CMD_KEEPALIVE      0x0Bu   /* no payload: the panel sends it every tick. Counts in
                                              g_shared.link_rx_count only (command_seq untouched);
                                              the M7 stops panel-driven runs if packets stop. */
+#define MATLAB_CMD_JOG_PROFILE    0x0Cu   /* payload: f32 vel_ramp (rev/s^2), f32 pos_vmax (rev/s),
+                                             f32 pos_accel, f32 pos_decel (rev/s^2); 0 = default.
+                                             Parameters for REMOTE jogs only; command_seq untouched. */
 
 /* ODrive SDO bridge reply (M4 -> MATLAB), sent once per answered request. */
 #define MATLAB_SDO_REPLY_PORT     5008u
@@ -108,6 +111,8 @@ extern "C" {
 #define MATLAB_SYSID_AMP_MAX      2.0f    /* Nm (M7 re-clamps tighter, sysid.h) */
 #define MATLAB_SYSID_DUR_MAX      60.0f   /* s */
 #define MATLAB_SYSID_F_MAX        50.0f   /* Hz */
+#define MATLAB_JOG_RATE_MAX       200.0f  /* rev/s^2, jog ramp / accel / decel */
+#define MATLAB_JOG_VMAX_MAX       10.0f   /* rev/s, position jog top speed (= RAIL_SLEW_REV_S) */
 
 #pragma pack(push, 1)
 

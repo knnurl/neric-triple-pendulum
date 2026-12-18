@@ -41,7 +41,10 @@ extern ADC_HandleTypeDef hadc1;
 #define POS_ARM_BAND_REV      0.25f      /* match gate: source must come to the cart */
 
 /* Velocity control */
-#define VEL_MAX               10.0f      /* rev/s */
+#define VEL_MAX               10.0f      /* rev/s, pot full stroke */
+#define REMOTE_VEL_MAX        15.0f      /* rev/s, panel velocity jog (2026-12-18); the ODrive's
+                                            vel_limit (18) stays above it. The rail taper and the
+                                            unhomed cap (RailLimits_LimitVel) still apply. */
 #define VEL_RAMP_RATE         20.0f      /* rev/s² */
 #define VEL_CENTRE_DB_PCT     4U         /* ±5% around midpoint */
 #define LOOP_DT_S             0.010f     /* 10 ms tick period */
@@ -57,6 +60,9 @@ extern ADC_HandleTypeDef hadc1;
  * the M4 bumps m4_heartbeat with every 100 Hz telemetry frame. */
 #define LINK_TIMEOUT_MS       500u       /* panel quiet this long: stop panel-driven runs */
 #define M4_HB_TIMEOUT_MS      300u       /* M4 heartbeat stalled: stop every powered run */
+
+/* Panel jog profile (g_shared.jog_*, 2026-12-18), REMOTE jogs only. */
+#define JOG_RATE_MAX          200.0f     /* rev/s², ramp / accel / decel ceiling */
 
 /* ADC */
 #define ADC_FULL_SCALE        65535U
@@ -128,6 +134,8 @@ static float s_rail_cmd       = 0.0f;    /* slewed command (RailLimits_ClampTarg
 /* Velocity control state */
 static bool  s_vel_centre_ok  = false;
 static float s_vel_current    = 0.0f;
+static float s_remote_vel_target = 0.0f; /* panel velocity, ramped into s_vel_current */
+static float s_rail_vel       = 0.0f;    /* panel position profile's own speed, rev/s */
 
 /* Control-source (g_shared.ctrl_src, M4-owned, set from the MATLAB GUI):
  * previous reading, for edge detection on REMOTE->POT handover (forces the
@@ -151,6 +159,7 @@ static void        arm_closed_loop(void);
 static void        enter_position_control(bool already_closed_loop);
 static void        enter_velocity_control(void);
 static void        exit_to_idle(void);
+static float       jog_param(float v, float dflt, float max);
 
 /* ========================================================================
  *  Public API
@@ -207,6 +216,7 @@ void PotCtrl_Tick(void)
          * to whatever it happens to already be sitting at. */
         s_pos_centre_ok = false;
         s_vel_centre_ok = false;
+        s_remote_vel_target = 0.0f;
         update_leds(s_state, true);
     }
     s_remote_active_prev = remote_active;
@@ -226,6 +236,7 @@ void PotCtrl_Tick(void)
         s_pos_centre_ok = false;
         s_vel_centre_ok = false;
         s_rail_cmd      = RailLimits_MotorToRail(g_shared.motor_command);
+        s_rail_vel      = 0.0f;
         s_rail_desired  = s_rail_cmd;
         s_last_sent_pos = g_shared.motor_command;
         update_leds(s_state, true);
@@ -259,6 +270,16 @@ void PotCtrl_Tick(void)
             fault = M7_FAULT_M4_STALE;
         } else if (panel_run && s_link_armed && (now - s_link_ms) > LINK_TIMEOUT_MS) {
             fault = M7_FAULT_LINK_LOST;
+        }
+        /* ODrive gone (heartbeat lost, e.g. rebooted): the run is over and the
+         * zero is dropped (control_loop.c); idle, so nothing resumes in a stale
+         * frame when it comes back. Its own fault bit (HB_LOST) is already set. */
+        if (!rl_active && s_state != POT_STATE_IDLE &&
+            (!Odrive_LinkAlive() ||
+             (s_state == POT_STATE_POSITION_CONTROL && !RailLimits_IsHomed()))) {
+            exit_to_idle();
+            s_state = POT_STATE_IDLE;
+            update_leds(s_state, false);
         }
         if (fault != 0u && !rl_active) {
             if (fault == M7_FAULT_LINK_LOST) s_link_armed = false;
@@ -460,10 +481,9 @@ void PotCtrl_Tick(void)
                 }
                 if (s_vel_centre_ok) {
                     float vel = sp;
-                    if (vel >  VEL_MAX) vel =  VEL_MAX;
-                    if (vel < -VEL_MAX) vel = -VEL_MAX;
-                    s_vel_current = vel;
-                    write_cmd_pair(CTRL_MODE_POT_VELOCITY, vel);
+                    if (vel >  REMOTE_VEL_MAX) vel =  REMOTE_VEL_MAX;
+                    if (vel < -REMOTE_VEL_MAX) vel = -REMOTE_VEL_MAX;
+                    s_remote_vel_target = vel;   /* ramped in the per-state block below */
                 }
                 update_leds(s_state, !s_vel_centre_ok);
             }
@@ -551,19 +571,30 @@ void PotCtrl_Tick(void)
             if (fabsf(s_rail_desired - rail_now) < POS_ARM_BAND_REV) {
                 s_pos_centre_ok = true;
                 s_rail_cmd      = rail_now;   /* slew starts from the cart */
+                s_rail_vel      = 0.0f;
                 update_leds(s_state, false);
             }
             break;
         }
 
-        /* Soft clamp + tapered slew toward the desired target. */
-        float target = RailLimits_ClampTarget(s_rail_desired, &s_rail_cmd,
-                                              LOOP_DT_S);
+        /* Soft clamp + tapered slew toward the desired target. The panel's
+         * position jog uses its trapezoid (JOG_PROFILE) and every step is
+         * sent: the hysteresis is there for pot ADC noise only. */
+        float target;
+        if (remote_active) {
+            target = RailLimits_ProfileTarget(s_rail_desired, &s_rail_cmd, &s_rail_vel,
+                         jog_param(g_shared.jog_pos_vmax,  RAIL_SLEW_REV_S, RAIL_SLEW_REV_S),
+                         jog_param(g_shared.jog_pos_accel, 0.0f, JOG_RATE_MAX),
+                         jog_param(g_shared.jog_pos_decel, 0.0f, JOG_RATE_MAX), LOOP_DT_S);
+        } else {
+            target = RailLimits_ClampTarget(s_rail_desired, &s_rail_cmd, LOOP_DT_S);
+            s_rail_vel = 0.0f;
+        }
 
         float diff = target - s_last_sent_pos;
         if (diff < 0.0f) diff = -diff;
 
-        if (diff >= POS_HYSTERESIS_REV) {
+        if (remote_active || diff >= POS_HYSTERESIS_REV) {
             write_cmd_pair(CTRL_MODE_POT_POSITION, target);
             s_last_sent_pos = target;
         }
@@ -572,22 +603,34 @@ void PotCtrl_Tick(void)
 
     case POT_STATE_VELOCITY_CONTROL: {
         if (rl_active) break;
-        if (remote_active) break;
 
-        if (!s_vel_centre_ok) {
-            if (filtered_adc > VEL_CENTRE_DB_LO && filtered_adc < VEL_CENTRE_DB_HI) {
-                s_vel_centre_ok = true;
-                update_leds(s_state, false);
+        float target, rate;
+        if (remote_active) {
+            /* Panel jog: its setpoint (0 until the zero gate passes), ramped
+             * at the panel's rate; 0 = straight to the setpoint. */
+            target = s_remote_vel_target;
+            rate   = jog_param(g_shared.jog_vel_ramp, 0.0f, JOG_RATE_MAX);
+        } else {
+            if (!s_vel_centre_ok) {
+                if (filtered_adc > VEL_CENTRE_DB_LO && filtered_adc < VEL_CENTRE_DB_HI) {
+                    s_vel_centre_ok = true;
+                    update_leds(s_state, false);
+                }
+                break;
             }
-            break;
+            target = map_adc_velocity(filtered_adc);
+            rate   = VEL_RAMP_RATE;
         }
-        float target = map_adc_velocity(filtered_adc);
         /* Software ramp */
-        float dv_max = VEL_RAMP_RATE * LOOP_DT_S;
+        float dv_max = rate * LOOP_DT_S;
         float dv     = target - s_vel_current;
-        if      (dv >  dv_max) s_vel_current += dv_max;
-        else if (dv < -dv_max) s_vel_current -= dv_max;
-        else                   s_vel_current  = target;
+        if      (rate > 0.0f && dv >  dv_max) s_vel_current += dv_max;
+        else if (rate > 0.0f && dv < -dv_max) s_vel_current -= dv_max;
+        else                                  s_vel_current  = target;
+        /* Ramp from what is actually sent: the unhomed cap and end taper
+         * (RailLimits_LimitVel, applied again at 5 kHz) would otherwise leave
+         * an unsent speed in s_vel_current that delays a reversal. */
+        s_vel_current = RailLimits_LimitVel(Odrive_GetMotorPos(), s_vel_current);
 
         write_cmd_pair(CTRL_MODE_POT_VELOCITY, s_vel_current);
         break;
@@ -761,6 +804,7 @@ static void enter_position_control(bool already_closed_loop)
     float entry_pos = Odrive_GetMotorPos();
     s_last_sent_pos = entry_pos;
     s_rail_cmd      = RailLimits_MotorToRail(entry_pos);
+    s_rail_vel      = 0.0f;
     s_rail_desired  = s_rail_cmd;
     s_pos_centre_ok = false;
 
@@ -780,6 +824,7 @@ static void enter_velocity_control(void)
 
     s_vel_centre_ok = false;
     s_vel_current   = 0.0f;
+    s_remote_vel_target = 0.0f;
     write_cmd_pair(CTRL_MODE_POT_VELOCITY, 0.0f);
 }
 
@@ -797,6 +842,14 @@ static void exit_to_idle(void)
     s_pos_centre_ok = false;
     s_vel_centre_ok = false;
     s_vel_current   = 0.0f;
+    s_remote_vel_target = 0.0f;
+}
+
+/* A JOG_PROFILE value: 0, unset or NaN gives dflt, else capped at max. */
+static float jog_param(float v, float dflt, float max)
+{
+    if (!(v > 0.0f)) return dflt;
+    return (v > max) ? max : v;
 }
 
 /* ========================================================================
