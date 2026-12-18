@@ -43,6 +43,10 @@ static volatile rl_state_t s_state       = RL_NORMAL;
 static volatile uint32_t   s_state_t0    = 0u;      /* ms timestamp of entry */
 static volatile bool       s_trip_phys   = false;   /* physical switch (vs sw pos) */
 static volatile bool       s_trip_at_max = false;   /* which end tripped */
+static volatile bool       s_trip_suspect = false;  /* switch side != cart position: never auto-recover */
+#if RAIL_HOME_SWITCH_WIRED
+static uint8_t             s_cnt_home = 0u, s_cnt_far = 0u;   /* end-switch debounce counters */
+#endif
 
 static volatile bool  s_homed    = false;
 static volatile bool  s_homing   = false;
@@ -189,7 +193,22 @@ bool RailLimits_StartHoming(uint32_t timeout_ms)
 {
     if (s_state != RL_NORMAL) return false;   /* resolve trips first */
 
+    /* A Home attempt invalidates the old zero until it succeeds: a failed or
+     * refused Home must never leave a stale frame for recovery or jogs. */
+    s_homed = false;
+    g_shared.m7_fault_flags &= ~(uint32_t)M7_FAULT_HOME_FAIL;
+
 #if RAIL_HOME_SWITCH_WIRED
+    /* The homing input reads HIGH when pressed OR when the switch is unplugged
+     * (pull-up). If it already reads HIGH, homing would "find" it instantly
+     * wherever the cart is: refuse instead. */
+    /* Homing is onto the HOME-END LIMIT switch (2026-12-18: two switches in total, Ends_v2). If it already reads
+     * pressed, the cart is sitting on it (or it is unplugged): refuse, the operator jogs off first. */
+    if (sw_pressed(RAIL_SW_HOME_PORT, RAIL_SW_HOME_PIN)) {
+        g_shared.m7_fault_flags |= M7_FAULT_HOME_FAIL;
+        publish_rail_state();
+        return false;
+    }
     uint32_t seq0 = g_shared.command_seq;
     s_homing = true;    /* gate the SOFTWARE travel-limit supervisor off during
                          * the creep; the physical end switches stay armed. */
@@ -202,9 +221,14 @@ bool RailLimits_StartHoming(uint32_t timeout_ms)
 
     bool hit = false;
     uint32_t t0 = HAL_GetTick();
+    uint32_t t_press = 0u; bool pressed_prev = false;
     while ((HAL_GetTick() - t0) < timeout_ms) {
         if (remote_stop_requested(seq0)) break;
-        if (sw_pressed(RAIL_SW_HOME_REF_PORT, RAIL_SW_HOME_REF_PIN)) { hit = true; break; }
+        /* Debounced: the switch must read pressed for RAIL_HOME_DEBOUNCE_MS. */
+        bool pr = sw_pressed(RAIL_SW_HOME_PORT, RAIL_SW_HOME_PIN);
+        if (pr && !pressed_prev) t_press = HAL_GetTick();
+        pressed_prev = pr;
+        if (pr && (HAL_GetTick() - t_press) >= RAIL_HOME_DEBOUNCE_MS) { hit = true; break; }
         /* An end switch tripping (home-end overshoot, or far-end from a wrong
          * creep direction) cuts power via EXTI -> RL_DWELL; s_state leaves
          * RL_NORMAL and the creep aborts here. */
@@ -214,6 +238,7 @@ bool RailLimits_StartHoming(uint32_t timeout_ms)
     if (!hit) {
         set_cmd(CTRL_MODE_IDLE, 0.0f);
         Odrive_SetAxisState(ODRIVE_AXIS_STATE_IDLE);
+        g_shared.m7_fault_flags |= M7_FAULT_HOME_FAIL;
         s_homing = false;
         publish_rail_state();
         return false;
@@ -294,6 +319,8 @@ void RailLimits_ClearLatch(void)
 {
     if (s_state == RL_LATCHED) {
         s_state = RL_NORMAL;
+        s_trip_suspect = false;
+        g_shared.m7_fault_flags &= ~(uint32_t)M7_FAULT_RAIL_CHECK;
         publish_rail_state();
     }
 }
@@ -338,6 +365,16 @@ static void hard_trip(bool phys, bool at_max)
 
     s_trip_phys   = phys;
     s_trip_at_max = at_max;
+    /* Cross-check the switch against where the cart is: a far-side switch
+     * with the cart in the home half (or the reverse) means swapped wiring or
+     * noise. Never auto-recover from that: the recovery drive would cross the
+     * whole rail (seen 2026-12-17). */
+    s_trip_suspect = false;
+    if (phys && s_homed) {
+        float rail_now = Odrive_GetMotorPos() - s_home_ref;
+        bool  pos_max  = rail_now > 0.5f * RAIL_TRAVEL_REV;
+        if (pos_max != at_max) s_trip_suspect = true;
+    }
     s_state_t0    = HAL_GetTick();
     s_state       = RL_DWELL;
     publish_rail_state();
@@ -345,6 +382,18 @@ static void hard_trip(bool phys, bool at_max)
 
 void RailLimits_Tick(float motor_pos, uint32_t now_ms)
 {
+#if RAIL_HOME_SWITCH_WIRED
+    /* End switches, debounced here at the control rate instead of tripping
+     * from a single EXTI edge: motor-drive noise on a long switch line must
+     * not cut power or start a recovery (2026-12-17). Trips once per press. */
+    s_cnt_home = sw_pressed(RAIL_SW_HOME_PORT, RAIL_SW_HOME_PIN) ? (uint8_t)(s_cnt_home < 255u ? s_cnt_home + 1u : 255u) : 0u;
+    s_cnt_far  = sw_pressed(RAIL_SW_FAR_PORT,  RAIL_SW_FAR_PIN)  ? (uint8_t)(s_cnt_far  < 255u ? s_cnt_far  + 1u : 255u) : 0u;
+    /* While homing, the home-end switch is the target, not a fault: its trip is held off (the far-end one stays
+     * armed). The creep is slow and still has the springs and the 30 s timeout behind it. */
+    if (s_cnt_home == RAIL_SW_DEBOUNCE_TICKS && !s_homing) hard_trip(true, false);
+    if (s_cnt_far  == RAIL_SW_DEBOUNCE_TICKS) hard_trip(true, true);
+#endif
+
     switch (s_state) {
 
     case RL_NORMAL: {
@@ -360,6 +409,13 @@ void RailLimits_Tick(float motor_pos, uint32_t now_ms)
     case RL_DWELL: {
         if ((now_ms - s_state_t0) < RAIL_DWELL_MS) break;
 
+        if (s_trip_suspect) {          /* switch and position disagree: stop, do not drive */
+            g_shared.m7_fault_flags |= M7_FAULT_RAIL_CHECK;
+            s_homed = false;
+            s_state = RL_LATCHED;
+            publish_rail_state();
+            break;
+        }
         if (s_trip_phys) {
             /* Only recover if the switch actually released; otherwise the
              * cart is parked on the wall or a wire broke — stay latched. */
@@ -431,6 +487,17 @@ void RailLimits_Tick(float motor_pos, uint32_t now_ms)
          * stale one that caused the trip. */
         float backoff_rail = s_trip_at_max ? (HARD_MAX - RAIL_BACKOFF_REV)
                                            : (HARD_MIN + RAIL_BACKOFF_REV);
+        /* The recovery is an unslewed position step: only allow a short one.
+         * A long one means the zero is stale or the wrong switch fired. */
+        float rail_now = motor_pos - s_home_ref;
+        if (fabsf(backoff_rail - rail_now) > RAIL_RECOVER_MAX_REV) {
+            (void)Odrive_SetAxisState(ODRIVE_AXIS_STATE_IDLE);
+            g_shared.m7_fault_flags |= M7_FAULT_RAIL_CHECK;
+            s_homed = false;
+            s_state = RL_LATCHED;
+            publish_rail_state();
+            break;
+        }
         g_shared.motor_command   = RailLimits_RailToMotor(backoff_rail);
         g_shared.controller_mode = CTRL_MODE_POT_POSITION;
 
@@ -463,17 +530,9 @@ void RailLimits_Tick(float motor_pos, uint32_t now_ms)
  * register. */
 void EXTI15_10_IRQHandler(void)
 {
-    if (__HAL_GPIO_EXTI_GET_IT(RAIL_SW_HOME_PIN) != 0u) {   /* PD15 = home */
-        __HAL_GPIO_EXTI_CLEAR_IT(RAIL_SW_HOME_PIN);
-        if (sw_pressed(RAIL_SW_HOME_PORT, RAIL_SW_HOME_PIN)) {
-            hard_trip(true, false);
-        }
-    }
-    if (__HAL_GPIO_EXTI_GET_IT(RAIL_SW_FAR_PIN) != 0u) {    /* PE11 = far */
-        __HAL_GPIO_EXTI_CLEAR_IT(RAIL_SW_FAR_PIN);
-        if (sw_pressed(RAIL_SW_FAR_PORT, RAIL_SW_FAR_PIN)) {
-            hard_trip(true, true);
-        }
-    }
+    /* Trips are now debounced in RailLimits_Tick (5 kHz polling); the EXTI
+     * edge alone can be drive noise. Just clear the pending flags here. */
+    if (__HAL_GPIO_EXTI_GET_IT(RAIL_SW_HOME_PIN) != 0u) __HAL_GPIO_EXTI_CLEAR_IT(RAIL_SW_HOME_PIN);
+    if (__HAL_GPIO_EXTI_GET_IT(RAIL_SW_FAR_PIN)  != 0u) __HAL_GPIO_EXTI_CLEAR_IT(RAIL_SW_FAR_PIN);
 }
 #endif

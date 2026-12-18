@@ -102,6 +102,16 @@ extern "C" {
                                               encoder-estimate stream went stale,
                                               during a torque run (run auto-aborted;
                                               arch review 2026-07-11, batch B) */
+#define M7_FAULT_HOME_FAIL      (1u << 8)  /* Home refused or failed: the homing switch
+                                              already read pressed/open at the start
+                                              (unplugged?), or it was never found. The
+                                              rail is left UNHOMED (2026-12-17). */
+#define M7_FAULT_RAIL_CHECK     (1u << 9)  /* Rail-limit recovery refused: the tripped
+                                              switch and the cart position disagree
+                                              (wiring or noise), or the backoff target
+                                              is far away (stale zero). Motor idled,
+                                              latched and UNHOMED: check switches,
+                                              Clear errors, Home again (2026-12-17). */
 #define M7_FAULT_INIT_FAIL      (1u << 7)  /* M7 hit Error_Handler (init/HAL failure)
                                               and is dead in its blink loop; stamped
                                               by Error_Handler itself, which also

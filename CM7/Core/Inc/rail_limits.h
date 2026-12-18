@@ -65,7 +65,8 @@ extern "C" {
  * EXTI/creep machinery is compiled out. 1 = switches wired on the pins below:
  * homing creeps onto the inboard RAIL_SW_HOME_REF switch (polled); the two end
  * switches (RAIL_SW_HOME / RAIL_SW_FAR) cut power via EXTI. */
-#define RAIL_HOME_SWITCH_WIRED   1
+#define RAIL_HOME_SWITCH_WIRED   0   /* 0 until the end + homing switches are fitted (2026-12-17):
+                                         Home = manual zero at the home stop, switch inputs ignored */
 
 /* Rail geometry (revolutions, rail frame: 0 = homing-switch (RAIL_SW_HOME_REF)
  * trigger point, which sits inboard of the home-end wall). */
@@ -73,6 +74,9 @@ extern "C" {
 #define RAIL_SOFT_MARGIN_REV     0.5f    /* soft limit inset from each end */
 #define RAIL_HARD_MARGIN_REV     0.15f   /* sw hard limit inset from each end */
 #define RAIL_BACKOFF_REV         0.30f   /* re-arm hold point inside a hard limit */
+#define RAIL_RECOVER_MAX_REV     1.0f    /* recovery may move at most this far; else latch */
+#define RAIL_SW_DEBOUNCE_TICKS   3u      /* end switch must read pressed this many 5 kHz ticks */
+#define RAIL_HOME_DEBOUNCE_MS    2u      /* homing switch must read pressed this long */
 
 /* Soft-approach taper: slew rate scales down linearly across this zone
  * before a soft limit, bottoming out at RAIL_TAPER_MIN of full rate. */
@@ -104,7 +108,8 @@ extern "C" {
 #define RAIL_SW_HOME_PIN         GPIO_PIN_15
 #define RAIL_SW_FAR_PORT         GPIOE        /* far-end hard limit        */
 #define RAIL_SW_FAR_PIN          GPIO_PIN_11
-#define RAIL_SW_HOME_REF_PORT    GPIOE        /* homing reference (polled) */
+/* 2026-12-18: homing now uses the home-end limit switch (RAIL_SW_HOME); PE13 is configured but unused. */
+#define RAIL_SW_HOME_REF_PORT    GPIOE        /* former separate homing reference (unused) */
 #define RAIL_SW_HOME_REF_PIN     GPIO_PIN_13
 
 /* ---- Rail state (mirrored into g_shared.rail_state for telemetry) ------ */
