@@ -45,6 +45,9 @@ extern ADC_HandleTypeDef hadc1;
 #define REMOTE_VEL_MAX        15.0f      /* rev/s, panel velocity jog (2026-12-18); the ODrive's
                                             vel_limit (18) stays above it. The rail taper and the
                                             unhomed cap (RailLimits_LimitVel) still apply. */
+#define REMOTE_POS_VMAX       20.0f      /* rev/s, panel position jog top speed cap (JOG_PROFILE;
+                                            default RAIL_SLEW_REV_S); the taper still applies. Above
+                                            the ODrive's vel_limit (18) the ODrive holds it there. */
 #define VEL_RAMP_RATE         20.0f      /* rev/s² */
 #define VEL_CENTRE_DB_PCT     4U         /* ±5% around midpoint */
 #define LOOP_DT_S             0.010f     /* 10 ms tick period */
@@ -583,7 +586,7 @@ void PotCtrl_Tick(void)
         float target;
         if (remote_active) {
             target = RailLimits_ProfileTarget(s_rail_desired, &s_rail_cmd, &s_rail_vel,
-                         jog_param(g_shared.jog_pos_vmax,  RAIL_SLEW_REV_S, RAIL_SLEW_REV_S),
+                         jog_param(g_shared.jog_pos_vmax,  RAIL_SLEW_REV_S, REMOTE_POS_VMAX),
                          jog_param(g_shared.jog_pos_accel, 0.0f, JOG_RATE_MAX),
                          jog_param(g_shared.jog_pos_decel, 0.0f, JOG_RATE_MAX), LOOP_DT_S);
         } else {

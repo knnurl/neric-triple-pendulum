@@ -112,7 +112,7 @@ extern "C" {
 #define MATLAB_SYSID_DUR_MAX      60.0f   /* s */
 #define MATLAB_SYSID_F_MAX        50.0f   /* Hz */
 #define MATLAB_JOG_RATE_MAX       200.0f  /* rev/s^2, jog ramp / accel / decel */
-#define MATLAB_JOG_VMAX_MAX       10.0f   /* rev/s, position jog top speed (= RAIL_SLEW_REV_S) */
+#define MATLAB_JOG_VMAX_MAX       20.0f   /* rev/s, position jog top speed (= REMOTE_POS_VMAX, pot_ctrl.c) */
 
 #pragma pack(push, 1)
 

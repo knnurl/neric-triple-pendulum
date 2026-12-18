@@ -315,7 +315,7 @@ typedef struct {
      * tick, for REMOTE jogs only: the pot keeps its own fixed values. 0 means
      * the default (no ramp, RAIL_SLEW_REV_S, instant). */
     volatile float    jog_vel_ramp;      /* rev/s^2, velocity jog ramp; 0 = step */
-    volatile float    jog_pos_vmax;      /* rev/s, position jog top speed; 0 = RAIL_SLEW_REV_S */
+    volatile float    jog_pos_vmax;      /* rev/s, position jog top speed (<= 20); 0 = RAIL_SLEW_REV_S */
     volatile float    jog_pos_accel;     /* rev/s^2, position jog speed-up; 0 = instant */
     volatile float    jog_pos_decel;     /* rev/s^2, position jog slow-down; 0 = instant */
 
