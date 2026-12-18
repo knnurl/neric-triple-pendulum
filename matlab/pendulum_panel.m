@@ -78,9 +78,15 @@ s = struct('rx_ok', 0, 'rx_bad', 0, 'drop', 0, 'last_seq', 0, 't_last', -inf, ..
            'hist_u', nan(1, HIST_N), 'hi', 0, 't0', tic, 'tick', 0, ...
            'run', struct('active', false), 'sdo_q', {{}}, 'sdo_inflight', [], ...
            'live', struct('vbus', NaN, 'ibus', NaN, 'fet', NaN, 'mot', NaN, 'state', NaN, ...
-                          'err', NaN, 'disarm', NaN, 'ver', ''), 'live_i', 0, 'live_t', tic, ...
+                          'err', NaN, 'disarm', NaN, 'ver', ''), ...
            'last_banner', '', 'prev_mode', -1, 'prev_fault', uint32(0), 'vel_rearm', true, 'src_t', tic, 'tick_ms', 0, 'hk_t', [], 'hk_warned', false, ...
-           'prev_src', -1);
+           'prev_src', -1, 'vel_sp', 0, 'pos_sp', NaN, 'vel_tx_t', tic, 'vel_drag_t', tic, ...
+           'pos_rearm', true, 'pos_tx_t', tic, 'pos_drag_t', tic, 'live_next', zeros(1, 7), 'enc_events', 0, 'enc_log_t', tic, 'rec', -1, 'rec_txt', -1, 'rec_name', '');
+% ODrive live values over SDO: read all the time, each at the slowest useful period [s] (about 1.7 reads/s in total).
+% Settings are read on request (Read all). A new M7 fault also triggers one read of errors + disarm reason.
+LIVE_SDO = {'axis0.current_state', 2; 'vbus_voltage', 3; 'ibus', 3; 'axis0.active_errors', 5; ...
+            'axis0.disarm_reason', 5; 'axis0.motor.fet_thermistor.temperature', 10; ...
+            'axis0.motor.motor_thermistor.temperature', 10};
 
 %% ---- Figure -------------------------------------------------------------
 % Opens maximised so it always fits the screen's work area, whatever the
@@ -149,13 +155,15 @@ build_setup(); build_jog(); build_identify(); build_balance(); build_odrive();
 bot = uigridlayout(root, [1 4], 'ColumnWidth', {270, 120, 140, '1x'}, 'Padding', 0, ...
                    'ColumnSpacing', 10, 'BackgroundColor', T.page);
 stop_btn = uibutton(bot, 'Text', 'STOP   Esc', 'FontSize', FL + 2, 'FontWeight', 'bold', 'FontName', F, ...
-         'BackgroundColor', T.red, 'FontColor', [1 1 1], 'ButtonPushedFcn', @(~, ~) stop_now());
+         'BackgroundColor', T.red, 'FontColor', [1 1 1], 'ButtonPushedFcn', @(b, e) then_refocus(@(~, ~) stop_now(), b, e));
 btn(bot, 'Idle', @(~, ~) send_mode(MODE.IDLE));
 btn(bot, 'Clear errors', @(~, ~) send_cmd(4, [], 'CLEAR ERRORS'));
 logbox = uitextarea(bot, 'Editable', 'off', 'FontName', MONO, 'FontSize', FS, ...
                     'BackgroundColor', T.sunken, 'FontColor', T.ink2, 'Value', {''});
 
+rec_open();
 add_log('Panel started. Reading telemetry only; nothing is sent until you press a button.');
+if s.rec >= 0, add_log(sprintf('recording everything to %s.bin (+ .log); load with rec_load', s.rec_name)); end
 sdo_enqueue(odr.OP_VERSION, '', 0, 'version');
 tmr = timer('ExecutionMode', 'fixedSpacing', 'Period', TICK_S, 'BusyMode', 'drop', ...
             'TimerFcn', @tick, 'ErrorFcn', @(~, e) add_log(['timer error: ' e.Data.message]));
@@ -275,7 +283,7 @@ start(tmr);
         sg = uigridlayout(g, [6 1], 'RowHeight', repmat({58}, 1, 6), 'Padding', 0, 'RowSpacing', 4, ...
                           'BackgroundColor', T.surface);
         names = {'Telemetry link', 'ODrive on CAN', 'Link 1 encoder', 'Rail homed', 'Upright zero', 'θ sign'};
-        acts = {{}, {}, {}, {'Home rail', @(~, ~) do_home()}, {'Zero θ here', @(~, ~) do_zero()}, ...
+        acts = {{}, {}, {}, {'Home rail', @(~, ~) do_home()}, {'Zero θ (hanging)', @(~, ~) do_zero()}, ...
                 {'Flip sign', @(~, ~) do_flip()}};
         b = gobjects(1, 6);
         for k = 1:6
@@ -303,27 +311,58 @@ start(tmr);
     end
 
     function build_jog()
-        g = uigridlayout(tab_jog, [12 4], 'RowHeight', {'fit', 44, 14, 'fit', 56, 44, 14, 'fit', 56, 14, 'fit', '1x'}, ...
+        g = uigridlayout(tab_jog, [15 4], 'RowHeight', {'fit', 24, 40, 14, 'fit', 56, 44, 24, 14, 'fit', 56, 24, 14, 'fit', '1x'}, ...
                          'ColumnWidth', {'1x', '1x', '1x', '1x'}, 'Padding', [16 12 16 16], ...
                          'RowSpacing', 6, 'ColumnSpacing', 10, 'BackgroundColor', T.surface, 'Scrollable', 'on');
         h = head(g, 'Who drives the setpoint', 'the panel only moves the cart in REMOTE'); h.Layout.Column = [1 4];
         jg.src = uiswitch(g, 'Items', {'POT', 'REMOTE'}, 'FontColor', T.ink, 'FontSize', FM, ...
                           'ValueChangedFcn', @(sw, ~) set_src(sw.Value));
         jg.src.Layout.Row = 2; jg.src.Layout.Column = [1 2];
-        h = head(g, 'Position', 'motor rev from home; needs a homed rail'); h.Layout.Row = 4; h.Layout.Column = [1 4];
+        jg.state = btn(g, 'OFF', @(~, ~) arm_toggle());   % the state lamp is the arm/disarm button
+        jg.state.FontWeight = 'bold'; jg.state.FontColor = T.muted;
+        jg.state.Layout.Row = 2; jg.state.Layout.Column = [3 4];
+        % In POT the pot drives the value, but the mode can still be picked here (same as the Nucleo button).
+        jg.pot_pos = btn(g, 'Pot position', @(~, ~) pot_mode(MODE.POT_POS)); jg.pot_pos.Layout.Row = 3; jg.pot_pos.Layout.Column = 1;
+        jg.pot_vel = btn(g, 'Pot velocity', @(~, ~) pot_mode(MODE.POT_VEL)); jg.pot_vel.Layout.Row = 3; jg.pot_vel.Layout.Column = 2;
+        h = head(g, 'Position', 'motor rev from home; the cart follows while you drag; needs a homed rail'); h.Layout.Row = 5; h.Layout.Column = [1 4];
         jg.pos = uislider(g, 'Limits', [0 P.rail_travel], 'MajorTicks', 0:2:P.rail_travel, 'MinorTicks', [], ...
                           'FontColor', T.ink2, 'FontSize', FS, ...
+                          'ValueChangingFcn', @(~, e) jog_pos(e.Value, true), ...
                           'ValueChangedFcn', @(sl, ~) jog_pos(sl.Value));
-        jg.pos.Layout.Row = 5; jg.pos.Layout.Column = [1 4];
-        jg.go_home = btn(g, 'Home end', @(~, ~) jog_pos(SOFT_MARGIN)); jg.go_home.Layout.Row = 6; jg.go_home.Layout.Column = 1;
-        jg.go_mid = btn(g, 'Centre', @(~, ~) jog_pos(P.rail_travel / 2)); jg.go_mid.Layout.Row = 6; jg.go_mid.Layout.Column = 2;
-        jg.go_far = btn(g, 'Far end', @(~, ~) jog_pos(P.rail_travel - SOFT_MARGIN)); jg.go_far.Layout.Row = 6; jg.go_far.Layout.Column = 3;
-        h = head(g, 'Velocity', 'motor rev/s; key 0 sets zero'); h.Layout.Row = 8; h.Layout.Column = [1 4];
+        jg.pos.Layout.Row = 6; jg.pos.Layout.Column = [1 4];
+        jg.go_home = btn(g, 'Home end', @(~, ~) jog_pos(SOFT_MARGIN)); jg.go_home.Layout.Row = 7; jg.go_home.Layout.Column = 1;
+        jg.go_mid = btn(g, 'Centre', @(~, ~) jog_pos(P.rail_travel / 2)); jg.go_mid.Layout.Row = 7; jg.go_mid.Layout.Column = 2;
+        jg.go_far = btn(g, 'Far end', @(~, ~) jog_pos(P.rail_travel - SOFT_MARGIN)); jg.go_far.Layout.Row = 7; jg.go_far.Layout.Column = 3;
+        jogrow(g, 8, {'Trapezoid', 'pos_trap_on'}, {'top speed rev/s', 'pos_vmax', [0.1 10]; ...
+               'accel rev/s²', 'pos_accel', [0.1 200]; 'decel rev/s²', 'pos_decel', [0.1 200]});
+        h = head(g, 'Velocity', 'motor rev/s; the cart follows while you drag; key 0 sets zero'); h.Layout.Row = 10; h.Layout.Column = [1 4];
         jg.vel = uislider(g, 'Limits', [-3 3], 'MajorTicks', -3:3, 'MinorTicks', -3:0.5:3, 'FontColor', T.ink2, 'FontSize', FS, ...
+                          'ValueChangingFcn', @(~, e) jog_vel(e.Value, true), ...
                           'ValueChangedFcn', @(sl, ~) jog_vel(sl.Value));
-        jg.vel.Layout.Row = 9; jg.vel.Layout.Column = [1 3];
-        jg.vel0 = btn(g, 'Zero  (0)', @(~, ~) jog_vel(0)); jg.vel0.Layout.Row = 9; jg.vel0.Layout.Column = 4;
-        jg.note = lab(g, '', FM, T.ink2, '', true); jg.note.Layout.Row = 11; jg.note.Layout.Column = [1 4];
+        jg.vel.Layout.Row = 11; jg.vel.Layout.Column = [1 3];
+        jg.vel0 = btn(g, 'Zero  (0)', @(~, ~) jog_vel(0)); jg.vel0.Layout.Row = 11; jg.vel0.Layout.Column = 4;
+        jogrow(g, 12, {'Ramp', 'vel_ramp_on'}, {'ramp rev/s²', 'vel_ramp', [0.1 200]; ...
+               'slider min rev/s', 'vel_min', [-15 -0.1]; 'slider max rev/s', 'vel_max', [0.1 15]});
+        jg.note = lab(g, '', FM, T.ink2, '', true); jg.note.Layout.Row = 14; jg.note.Layout.Column = [1 4];
+        vel_limits();
+    end
+
+    function jogrow(g, row, sw, fields)
+        % One line of jog settings (P.jog, sent to the firmware as JOG_PROFILE):
+        % an on/off switch, then numeric fields. Handles go in jg.jog by name.
+        n = size(fields, 1);
+        r = uigridlayout(g, [1 2 + 2 * n], 'RowHeight', {24}, 'ColumnWidth', [{'fit', 'fit'}, repmat({'fit', 64}, 1, n)], ...
+                         'Padding', 0, 'ColumnSpacing', 8, 'BackgroundColor', T.surface);
+        r.Layout.Row = row; r.Layout.Column = [1 4];
+        lab(r, sw{1}, FS, T.ink2);
+        jg.jog.(sw{2}) = uiswitch(r, 'Items', {'Off', 'On'}, 'Value', ternary(P.jog.(sw{2}), 'On', 'Off'), ...
+                                  'FontColor', T.ink2, 'FontSize', FS, 'ValueChangedFcn', @(~, ~) jog_settings());
+        for k = 1:n
+            lab(r, fields{k, 1}, FS, T.muted);
+            jg.jog.(fields{k, 2}) = uieditfield(r, 'numeric', 'Value', P.jog.(fields{k, 2}), 'Limits', fields{k, 3}, ...
+                                               'FontSize', FM, 'BackgroundColor', T.sunken, 'FontColor', T.ink, ...
+                                               'ValueChangedFcn', @(~, ~) jog_settings());
+        end
     end
 
     function build_identify()
@@ -384,7 +423,7 @@ start(tmr);
         bl.bal.FontWeight = 'bold';
         bl.swing = btn(g, 'Swing-up', @(~, ~) send_mode(MODE.SWINGUP)); bl.swing.Layout.Row = 3; bl.swing.Layout.Column = 3;
         bl.rec = uibutton(g, 'state', 'Text', 'Record run', 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
-                          'FontColor', T.ink, 'ValueChangedFcn', @(b, ~) rec_toggle(b.Value));
+                          'FontColor', T.ink, 'ValueChangedFcn', @(b, e) then_refocus(@(~, ~) rec_toggle(b.Value), b, e));
         bl.rec.Layout.Row = 3; bl.rec.Layout.Column = 4;
         h = head(g, 'Gain nudges', 'added to the compiled K by the firmware; reset on reboot');
         h.Layout.Row = 4; h.Layout.Column = [1 4];
@@ -441,6 +480,8 @@ start(tmr);
         s.tick = s.tick + 1;
         t_tick = tic;
         try
+            send_keepalive();
+            if mod(s.tick, 20) == 1, send_jog_profile(false); end   % every second, unlogged
             read_telemetry();
             if s.run.active, capture_step(); end
             sdo_step();
@@ -462,6 +503,7 @@ start(tmr);
             if ~any(numel(b) == [PKT_SIZE PKT_SIZE_JR]) || typecast(b(1:4), 'uint32') ~= TELE_MAGIC
                 s.rx_bad = s.rx_bad + 1; continue
             end
+            rec_write(1, b);
             p = parse_packet(b);
             if s.rx_ok > 0
                 gap = double(p.seq) - double(s.last_seq);
@@ -471,7 +513,8 @@ start(tmr);
             s.p = p; s.t_last = toc(s.t0);
             th = theta_rel(p);
             if ~isnan(th) && ~isnan(s.th_prev)
-                s.thdot = 0.8 * s.thdot + 0.2 * (th - s.th_prev) / 0.01;     % 100 Hz telemetry
+                % wrap the step: hanging, θ flips between +180 and -180 deg
+                s.thdot = 0.8 * s.thdot + 0.2 * wrap_pi(th - s.th_prev) / 0.01;     % 100 Hz telemetry
             end
             s.th_prev = th;
             if mod(p.seq, 5) ~= 0, continue; end      % plot history at 20 Hz; state above stays at 100 Hz
@@ -584,8 +627,22 @@ start(tmr);
             s.prev_mode = p.ctrl_mode;
         end
         if m7 ~= s.prev_fault
-            if m7, add_log(['M7 faults: ' strjoin(decode_faults(m7, uint32(0)), '; ')]); end
+            % The encoder flag (bit 5) follows every rejected frame, so it is counted and summarised below,
+            % not logged on each change.
+            other = bitand(m7, bitcmp(uint32(32)));
+            if other && other ~= bitand(s.prev_fault, bitcmp(uint32(32)))
+                add_log(['M7 faults: ' strjoin(decode_faults(other, uint32(0)), '; ')]);
+            end
+            if bitand(m7, 32) && ~bitand(s.prev_fault, 32), s.enc_events = s.enc_events + 1; end
+            if bitand(bitand(m7, bitcmp(s.prev_fault)), 64)   % new ODrive axis fault: ask the ODrive why, once
+                sdo_enqueue(odr.OP_READ, 'axis0.active_errors', 0, 'fault');
+                sdo_enqueue(odr.OP_READ, 'axis0.disarm_reason', 0, 'fault');
+            end
             s.prev_fault = m7;
+        end
+        if s.enc_events && toc(s.enc_log_t) > 10
+            add_log(sprintf('encoder: frames rejected in %d bursts over the last %.0f s', s.enc_events, toc(s.enc_log_t)));
+            s.enc_events = 0; s.enc_log_t = tic;
         end
         if ~live, block_controls(); end
         refresh_banner(live, odrv_ok, enc_lvl, m7, m4);
@@ -595,6 +652,7 @@ start(tmr);
         % No telemetry: nothing can be confirmed, so every command control is
         % blocked (STOP NOW, IDLE and CLEAR ERRORS stay available).
         for h = {su.home, su.zero, su.flip, jg.src, jg.pos, jg.go_home, jg.go_mid, jg.go_far, jg.vel, jg.vel0, ...
+                 jg.pot_pos, jg.pot_vel, jg.state, ...
                  idg.run, idg.abort, bl.bal, bl.swing, bl.kminus, bl.kplus, od.read, od.write, od.save}
             setif(h{1}, 'Enable', 'off');
             if isprop(h{1}, 'BackgroundColor') && ~isa(h{1}, 'matlab.ui.control.Slider'), setif(h{1}, 'BackgroundColor', T.raised); end
@@ -662,8 +720,8 @@ start(tmr);
         steps = {live, 'Telemetry link'; odrv_ok, 'Power the ODrive and check the CAN wiring (node 0, 1 Mbit/s).';
                  strcmp(enc_lvl, 'active'), ['Link 1 encoder: ' enc_hint(p)];
                  p.rail_state ~= 0, 'Home the rail (Setup tab). Check the PE13 switch first; unwired, Home rail zeroes where the cart is.';
-                 ~isnan(s.theta0), 'Hold link 1 upright and press Zero θ here (Setup tab).';
-                 P.sign_checked, 'Tip link 1 towards the far end: θ must go positive. Then Confirm sign on the Setup tab.'};
+                 ~isnan(s.theta0), 'Let the chain hang still, then press Zero θ here (Setup tab). Upright stays θ = 0.';
+                 P.sign_checked, 'Swing the free end of link 1 towards the far end: θ must read positive. Then Confirm sign on the Setup tab.'};
         k = find(~[steps{:, 1}], 1);
         if isempty(k), k = 0; hint = ''; else, hint = steps{k, 2}; end
     end
@@ -718,7 +776,8 @@ start(tmr);
         if s.hi == 0, return; end
         idx = [s.hi + 1:HIST_N, 1:s.hi];
         t = s.hist_t(idx) - s.t_last;
-        set(ln_th, 'XData', t, 'YData', s.hist_th(idx));
+        yth = s.hist_th(idx); yth(abs(yth) > ABORT_THETA_DEG) = NaN;   % beyond ±15 deg (e.g. hanging at ±180) is not drawn
+        set(ln_th, 'XData', t, 'YData', yth);
         set(ln_x, 'XData', t, 'YData', s.hist_x(idx));
         homed = ~isempty(s.p) && s.p.rail_state ~= 0;
         setif(ax_x, 'YLimMode', ternary(homed, 'manual', 'auto')); setif(ax_x, 'YTickMode', ternary(homed, 'manual', 'auto'));
@@ -733,8 +792,8 @@ start(tmr);
                  ternary(odrv_ok, sprintf('heartbeat OK · %s', s.live.ver), 'no heartbeat: ODrive off, CAN wiring, node id'), ...
                  enc_hint(p), ...
                  ternary(p.rail_state ~= 0, sprintf('zero set; cart at %.3f rev', p.cart_pos), 'Home rail creeps onto the PE13 switch'), ...
-                 ternary(isnan(s.theta0), 'hold link 1 upright, then Zero θ here', sprintf('captured; θ1 now %+.1f deg', rad2deg(theta_rel(p)))), ...
-                 ternary(P.sign_checked, sprintf('sign %+d confirmed', P.theta_sign), 'tip towards the far end: θ must go +')};
+                 ternary(isnan(s.theta0), 'let the chain hang still, then Zero θ here (upright stays 0)', sprintf('captured; θ1 now %+.1f deg', rad2deg(theta_rel(p)))), ...
+                 ternary(P.sign_checked, sprintf('sign %+d confirmed', P.theta_sign), 'swing link 1''s free end towards the far end: θ must read +')};
         first = find(~ok, 1);
         for k = 1:6
             if ok(k), lv = 'active'; elseif k == first, lv = 'next'; else, lv = 'normal'; end
@@ -751,7 +810,8 @@ start(tmr);
 
     function refresh_jog(p, live)
         remote = p.ctrl_src == 1;
-        if p.ctrl_src ~= s.prev_src, s.vel_rearm = true; s.prev_src = p.ctrl_src; end   % handover re-arms the zero gate
+        if p.ctrl_src ~= s.prev_src, s.vel_rearm = true; s.pos_rearm = true; s.prev_src = p.ctrl_src; end   % handover re-arms both gates
+        if p.rail_state >= 3, s.vel_rearm = true; s.pos_rearm = true; end   % hard trip: the firmware re-arms both on recovery
         if toc(s.src_t) > 1 && ~strcmp(jg.src.Value, ternary(remote, 'REMOTE', 'POT'))
             jg.src.Value = ternary(remote, 'REMOTE', 'POT');
         end
@@ -760,11 +820,40 @@ start(tmr);
         homed = p.rail_state ~= 0;
         for h = {jg.pos, jg.go_home, jg.go_mid, jg.go_far}, setif(h{1}, 'Enable', onoff(ok && homed)); end
         for h = {jg.vel, jg.vel0}, setif(h{1}, 'Enable', onoff(ok)); end
-        if ~remote, msg = 'Switch to REMOTE to drive from the panel. In POT the potentiometer drives.';
+        pot_ok = live && ~remote && ~bitand(uint32(p.m7_fault), 8) && p.rail_state < 3;
+        setif(jg.pot_pos, 'Enable', onoff(pot_ok && homed && any(p.ctrl_mode == [MODE.IDLE MODE.POT_VEL])));
+        setif(jg.pot_vel, 'Enable', onoff(pot_ok && any(p.ctrl_mode == [MODE.IDLE MODE.POT_POS])));
+        setif(jg.state, 'Enable', onoff(live && (p.ctrl_mode ~= MODE.IDLE || (~bitand(uint32(p.m7_fault), 8) && p.rail_state < 3))));
+        if ~remote && ~homed, msg = 'POT: the pot drives. Pot velocity works now (bring the pot to centre first); Pot position needs Home rail (Setup tab).';
+        elseif ~remote, msg = 'POT: the pot drives. Pot position: bring the pot to where the cart is and it takes over. Pot velocity: pot to centre first. Switch to REMOTE to drive from the panel.';
         elseif ~homed, msg = 'Velocity works now. Position needs Home rail first (Setup tab).';
         else, msg = sprintf('Soft limits %.1f to %.1f rev. Position moves are slewed and clamped by the firmware.', ...
                             SOFT_MARGIN, P.rail_travel - SOFT_MARGIN); end
         setif(jg.note, 'Text', msg);
+
+        if live && homed && p.ctrl_mode ~= MODE.POT_POS && toc(s.pos_drag_t) > 0.5
+            s.pos_sp = NaN;   % outside position mode the slider shows where the cart is
+            setif(jg.pos, 'Value', round(min(max(p.cart_pos, 0), P.rail_travel), 2));
+        end
+
+        % On/off lamp: what the M7 is doing with the motor right now.
+        if live && p.ctrl_mode ~= MODE.POT_VEL && toc(s.vel_drag_t) > 0.5
+            s.vel_sp = 0; setif(jg.vel, 'Value', 0);   % no stale slider when velocity mode ends
+        end
+        if ~live,                         txt = 'NO LINK';  bg = T.raised; fg = T.muted;
+        elseif p.ctrl_mode == MODE.IDLE,  txt = 'OFF  ·  click to arm'; bg = T.raised; fg = T.ink2;
+        elseif p.ctrl_mode == MODE.SAFE_STOP, txt = 'STOPPING'; bg = T.red; fg = T.ink;
+        elseif p.ctrl_mode == MODE.POT_VEL && remote
+            txt = sprintf('ON  ·  velocity %+.2f rev/s', s.vel_sp); bg = T.green; fg = T.page;
+        elseif p.ctrl_mode == MODE.POT_POS && remote && ~isnan(s.pos_sp)
+            txt = sprintf('ON  ·  position \x2192 %.2f rev', s.pos_sp); bg = T.green; fg = T.page;
+        elseif any(p.ctrl_mode == [MODE.POT_VEL MODE.POT_POS])
+            txt = sprintf('ON  ·  %s, %s drives', ternary(p.ctrl_mode == MODE.POT_VEL, 'velocity', 'position'), src_name());
+            bg = T.green; fg = T.page;
+        else, txt = ['ON  ·  ' MODE_NAME{min(p.ctrl_mode + 1, numel(MODE_NAME))}]; bg = T.amber; fg = T.page;
+        end
+        if live && ~any(p.ctrl_mode == [MODE.IDLE MODE.SAFE_STOP]), txt = [txt '  ·  disarm']; end
+        setif(jg.state, 'Text', txt); setif(jg.state, 'BackgroundColor', bg); setif(jg.state, 'FontColor', fg);
     end
 
     function refresh_identify(p, live)
@@ -832,15 +921,19 @@ start(tmr);
 
     function do_zero()
         if ~have_link(), return; end
-        send_cmd(8, [], 'ZERO θ');
-        s.theta0 = s.p.angle(1); s.th_prev = NaN; s.thdot = 0;
+        % Captured hanging at rest: upright (θ = 0) is half a turn away, so
+        % θ reads ±180 here. The straight chain zeroes joints 2 + 3 the same
+        % way it would upright. Payload 1 tells the firmware it is hanging.
+        send_cmd(8, uint8(1), 'ZERO θ (hanging; upright = +180°)');
+        s.theta0 = wrap_pi(s.p.angle(1) + pi); s.th_prev = NaN; s.thdot = 0;
         s.joint0 = s.p.angle(2:3);   % joints 2 + 3 (radio): the firmware zeroes them on the same press
-        add_log(sprintf('upright captured here at raw %.4f rad (firmware zero is RAM-only: redo after every reboot)', s.theta0));
+        add_log(sprintf('hanging captured at raw %.4f rad; upright = %.4f (firmware zero is RAM-only: redo after every reboot)', ...
+                        s.p.angle(1), s.theta0));
     end
 
     function do_flip()
         if ~P.sign_checked
-            sel = uiconfirm(fig, sprintf(['Tip link 1 towards the FAR end of the rail.\nθ now reads %+.1f deg.\n\n' ...
+            sel = uiconfirm(fig, sprintf(['Swing the free end of link 1 towards the FAR end of the rail.\nθ now reads %+.1f deg.\n\n' ...
                 'Did it go positive?'], rad2deg(theta_rel(s.p))), 'θ sign check', ...
                 'Options', {'Yes, positive', 'No: flip the sign', 'Cancel'}, 'DefaultOption', 1, 'CancelOption', 3);
             if strcmp(sel, 'Cancel'), return; end
@@ -863,30 +956,114 @@ start(tmr);
 
     function set_src(val)
         if ~have_link(), return; end
-        s.src_t = tic; s.vel_rearm = true;
+        s.src_t = tic; s.vel_rearm = true; s.pos_rearm = true;
         send_cmd(6, uint8(strcmp(val, 'REMOTE')), ['CTRL_SRC ' val]);
+        refocus();
     end
 
-    function jog_pos(v)
+    function jog_pos(v, dragging)
+        % The firmware holds the cart until a target arrives within 0.25 rev
+        % of it after entering position mode, a POT/REMOTE handover or a limit
+        % recovery (pot_ctrl.c position-match gate). Send the cart's own
+        % position first, give the M7 a poll, then the target, which the
+        % firmware slews toward and clamps to the soft limits.
+        % While dragging, targets stream at up to 20 Hz without logging.
+        if nargin < 2, dragging = false; end
+        if dragging
+            s.pos_drag_t = tic;
+            if toc(s.pos_tx_t) < 0.05, return; end
+        end
         if ~have_link(), return; end
         v = min(max(v, SOFT_MARGIN), P.rail_travel - SOFT_MARGIN);
-        if s.p.ctrl_mode ~= MODE.POT_POS, send_mode(MODE.POT_POS); end
-        send_cmd(2, typecast(single(v), 'uint8'), sprintf('position %.3f rev', v));
-        jg.pos.Value = v;
+        if s.p.ctrl_mode ~= MODE.POT_POS || s.pos_rearm
+            send_mode(MODE.POT_POS);
+            send_cmd(2, typecast(single(s.p.cart_pos), 'uint8'), ...
+                     sprintf('position %.3f rev (the cart, passes the firmware match gate)', s.p.cart_pos));
+            s.pos_rearm = false; pause(0.03);
+        end
+        send_cmd(2, typecast(single(v), 'uint8'), ternary(dragging, '', sprintf('position %.3f rev', v)));
+        s.pos_tx_t = tic; s.pos_sp = v;
+        if ~dragging, jg.pos.Value = v; refocus(); end
     end
 
-    function jog_vel(v)
+    function jog_vel(v, dragging)
         % The firmware ignores a velocity setpoint until it has seen one near
         % zero after entering velocity mode or a POT/REMOTE handover
         % (pot_ctrl.c zero-crossing gate). Send 0 first, give the M7 a poll.
+        % While dragging, setpoints stream at up to 20 Hz without logging;
+        % the release sends (and logs) the final value.
+        if nargin < 2, dragging = false; end
+        if dragging
+            s.vel_drag_t = tic;
+            if toc(s.vel_tx_t) < 0.05, return; end
+        end
         if ~have_link(), return; end
         if s.p.ctrl_mode ~= MODE.POT_VEL || s.vel_rearm
             send_mode(MODE.POT_VEL);
             send_cmd(2, typecast(single(0), 'uint8'), 'velocity 0 (passes the firmware zero gate)');
             s.vel_rearm = false; pause(0.03);
         end
-        send_cmd(2, typecast(single(v), 'uint8'), sprintf('velocity %+.2f rev/s', v));
+        send_cmd(2, typecast(single(v), 'uint8'), ternary(dragging, '', sprintf('velocity %+.2f rev/s', v)));
+        s.vel_tx_t = tic; s.vel_sp = v;
+        if ~dragging, jg.vel.Value = v; refocus(); end
+    end
+
+    function arm_toggle()
+        % The state lamp. Off: arm into a hold, the cart stays where it is (homed:
+        % position mode at the cart; not homed: velocity 0), then follows whichever
+        % control drives. On: idle, whatever is running (disarm).
+        if ~have_link(), return; end
+        if s.p.ctrl_mode ~= MODE.IDLE, send_mode(MODE.IDLE); return; end
+        s.pos_rearm = true; s.vel_rearm = true;   % the next panel jog passes the firmware's entry gate first
+        send_mode(ternary(s.p.rail_state ~= 0, MODE.POT_POS, MODE.POT_VEL));
+    end
+
+    function pot_mode(m)
+        % POT keeps the pot in charge of the value; this only picks the mode, like the
+        % Nucleo button. The firmware then waits for the pot to reach the cart (position)
+        % or centre (velocity) before it moves anything (red LED on the Nucleo until then).
+        if ~have_link(), return; end
+        send_mode(m);
+    end
+
+    function jog_settings()
+        % A jog setting changed: keep it, redraw the velocity slider, tell the firmware.
+        for f = fieldnames(jg.jog)'
+            h = jg.jog.(f{1});
+            if isa(h, 'matlab.ui.control.Switch'), P.jog.(f{1}) = strcmp(h.Value, 'On'); else, P.jog.(f{1}) = h.Value; end
+        end
+        save_prefs(P);
+        vel_limits();
+        send_jog_profile(true);
+        refocus();
+    end
+
+    function vel_limits()
+        % Velocity slider range from the settings (zero always inside it, for the
+        % zero gate and key 0). A jog running outside a narrowed range is pulled in.
+        lo = P.jog.vel_min; hi = P.jog.vel_max;
+        st = 0.1; for c = [0.2 0.5 1 2 5], if (hi - lo) / st > 8, st = c; end, end
+        v = min(max(jg.vel.Value, lo), hi);
+        jg.vel.Value = 0; jg.vel.Limits = [lo hi];
+        jg.vel.MajorTicks = round((ceil(lo / st):floor(hi / st)) * st, 6); jg.vel.MinorTicks = [];
         jg.vel.Value = v;
+        if v ~= s.vel_sp && ~isempty(s.p) && s.p.ctrl_mode == MODE.POT_VEL && s.p.ctrl_src == 1, jog_vel(v); end
+    end
+
+    function send_jog_profile(logit)
+        % JOG_PROFILE (0x0C): the firmware ramps the velocity jog and runs the
+        % position trapezoid, and its rail limits act after both. Off sends 0
+        % (step / no accel limit). Also re-sent every second without logging,
+        % so a board reset never leaves the jog on its defaults.
+        j = P.jog;
+        v = single([j.vel_ramp * j.vel_ramp_on, j.pos_vmax, j.pos_accel * j.pos_trap_on, j.pos_decel * j.pos_trap_on]);
+        if logit
+            send_cmd(12, typecast(v, 'uint8'), sprintf('jog profile: velocity %s; position %.1f rev/s, %s', ...
+                     ternary(j.vel_ramp_on, sprintf('ramp %.1f rev/s²', j.vel_ramp), 'no ramp'), j.pos_vmax, ...
+                     ternary(j.pos_trap_on, sprintf('accel %.1f, decel %.1f rev/s²', j.pos_accel, j.pos_decel), 'no accel limit')));
+        else
+            write(u_tx, [typecast(CMD_MAGIC, 'uint8'), uint8([12 0 0 0]), typecast(v, 'uint8')], P.stm32_ip, 5005);
+        end
     end
 
     function nudge(sgn)
@@ -1003,15 +1180,17 @@ start(tmr);
         r = odr.poll();
         for k = 1:numel(r), sdo_answer(r(k)); end
         if ~isempty(s.sdo_inflight) && toc(s.sdo_inflight{2}) > 0.4
-            add_log(sprintf('SDO %s: no answer', s.sdo_inflight{1})); s.sdo_inflight = []; odr.drop_stale(0.4);
+            add_log(sprintf('SDO %s: no answer (5008: %d replies in, %d unmatched)', s.sdo_inflight{1}, odr.n_rx, odr.n_unmatched));
+            s.sdo_inflight = []; odr.drop_stale(0.4);
         end
         if ~isempty(s.sdo_inflight) || isempty(s.p) || (toc(s.t0) - s.t_last) > 0.5, return; end
-        if isempty(s.sdo_q) && toc(s.live_t) > 0.25
-            live_names = {'vbus_voltage', 'ibus', 'axis0.motor.fet_thermistor.temperature', ...
-                          'axis0.motor.motor_thermistor.temperature', 'axis0.current_state', ...
-                          'axis0.active_errors', 'axis0.disarm_reason'};
-            s.live_i = mod(s.live_i, numel(live_names)) + 1; s.live_t = tic;
-            sdo_enqueue(odr.OP_READ, live_names{s.live_i}, 0, 'live');
+        if isempty(s.sdo_q)
+            now_s = toc(s.t0);
+            k = find(now_s >= s.live_next, 1);
+            if ~isempty(k)
+                s.live_next(k) = now_s + LIVE_SDO{k, 2};
+                sdo_enqueue(odr.OP_READ, LIVE_SDO{k, 1}, 0, 'live');
+            end
         end
         if isempty(s.sdo_q), return; end
         q = s.sdo_q{1}; s.sdo_q(1) = [];
@@ -1022,16 +1201,23 @@ start(tmr);
     function sdo_answer(r)
         if isempty(s.sdo_inflight) || r.id ~= s.sdo_inflight{3}, return; end
         purpose = s.sdo_inflight{4}; s.sdo_inflight = [];
+        if r.status == 1
+            if ischar(r.value), v = r.value; else, v = num2str(r.value, 6); end
+            rec_text(sprintf('SDO %s = %s (%s)', r.name, v, purpose));
+        end
         if r.status ~= 1
             add_log(sprintf('SDO %s: %s', r.name, OdriveSdo.STATUS{min(r.status, 4)})); return
         end
         switch purpose
             case 'version', s.live.ver = r.value; add_log(['ODrive ' r.value]);
-            case 'live'
+            case {'live', 'fault'}
                 map = {'vbus_voltage', 'vbus'; 'ibus', 'ibus'; 'axis0.motor.fet_thermistor.temperature', 'fet';
                        'axis0.motor.motor_thermistor.temperature', 'mot'; 'axis0.current_state', 'state';
                        'axis0.active_errors', 'err'; 'axis0.disarm_reason', 'disarm'};
                 i = find(strcmp(map(:, 1), r.name), 1); s.live.(map{i, 2}) = r.value;
+                if strcmp(purpose, 'fault') && r.value ~= 0
+                    add_log(sprintf('ODrive %s: %s', strrep(r.name, 'axis0.', ''), OdriveSdo.error_names(r.value)));
+                end
             case 'table'
                 i = find(strcmp(od.rows(:, 1), r.name), 1); od.tbl.Data{i, 2} = num2str(r.value, 6);
             case 'write'
@@ -1073,9 +1259,46 @@ start(tmr);
         send_cmd(1, uint8(m), ['SET_MODE ' MODE_NAME{m + 1}]);
     end
 
+    function send_keepalive()
+        % every tick: the M7 stops a run the panel drives if packets stop for 0.5 s
+        % (M7_FAULT_LINK_LOST). Not recorded or logged: 20 a second.
+        write(u_tx, [typecast(CMD_MAGIC, 'uint8'), uint8([11 0 0 0])], P.stm32_ip, 5005);
+    end
+
     function send_cmd(id, payload, what)
-        write(u_tx, [typecast(CMD_MAGIC, 'uint8'), uint8(id), uint8([0 0 0]), uint8(payload)], P.stm32_ip, 5005);
-        add_log(['-> ' what]);
+        pkt = [typecast(CMD_MAGIC, 'uint8'), uint8(id), uint8([0 0 0]), uint8(payload)];
+        write(u_tx, pkt, P.stm32_ip, 5005);
+        rec_write(2, pkt);
+        if ~isempty(what), add_log(['-> ' what]); end
+    end
+
+%% ---- Recorder: everything, for later inspection (rec_load.m reads it) ----
+    % <stem>.bin: header 'PREC', u16 version, f64 posix start, f64 panel clock at start; then records
+    % [u8 type, f64 panel clock s, u16 len, bytes]: 1 telemetry packet, 2 command sent, 4 text (UTF-8).
+    % <stem>.log mirrors the text records (log lines + every SDO answer) for reading by eye.
+    function rec_open()
+        d = fullfile(FDIR, 'recordings');
+        if ~exist(d, 'dir'), mkdir(d); end
+        stem = fullfile(d, ['rec_' char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'))]);
+        s.rec = fopen([stem '.bin'], 'w');
+        if s.rec < 0, return; end
+        s.rec_txt = fopen([stem '.log'], 'w'); s.rec_name = stem;
+        fwrite(s.rec, [uint8('PREC'), typecast(uint16(1), 'uint8'), ...
+                       typecast(posixtime(datetime('now')), 'uint8'), typecast(toc(s.t0), 'uint8')], 'uint8');
+    end
+    function rec_write(type, bytes)
+        if s.rec < 0, return; end
+        bytes = uint8(bytes(:)');
+        fwrite(s.rec, [uint8(type), typecast(toc(s.t0), 'uint8'), typecast(uint16(numel(bytes)), 'uint8'), bytes], 'uint8');
+    end
+    function rec_text(msg)
+        if s.rec < 0, return; end
+        rec_write(4, unicode2native(msg, 'UTF-8'));
+        if s.rec_txt >= 0, fprintf(s.rec_txt, '%11.3f  %s\n', toc(s.t0), msg); end
+    end
+    function rec_close()
+        if s.rec >= 0, fclose(s.rec); s.rec = -1; end
+        if s.rec_txt >= 0, fclose(s.rec_txt); s.rec_txt = -1; end
     end
 
     function hotkey_step()
@@ -1109,7 +1332,7 @@ start(tmr);
             stop_now();
         elseif any(strcmp(key, {'0', 'numpad0'})) || isequal(chr, '0')
             if ~isempty(s.p) && s.p.ctrl_mode == MODE.POT_VEL
-                send_cmd(2, typecast(single(0), 'uint8'), 'velocity 0 (key 0)'); jg.vel.Value = 0;
+                send_cmd(2, typecast(single(0), 'uint8'), 'velocity 0 (key 0)'); jg.vel.Value = 0; s.vel_sp = 0;
             else
                 add_log('key 0 zeroes the jog velocity; the cart is not in velocity mode');
             end
@@ -1117,6 +1340,7 @@ start(tmr);
     end
 
     function add_log(msg)
+        rec_text(msg);
         if ~exist('logbox', 'var') || ~isvalid(logbox), return; end
         v = [{sprintf('%s  %s', char(datetime('now', 'Format', 'HH:mm:ss')), msg)}; logbox.Value(:)];
         logbox.Value = v(1:min(end, 200));
@@ -1131,6 +1355,7 @@ start(tmr);
         save_prefs(P);
         try, write(u_hk, uint8('QUIT'), '127.0.0.1', 5009); catch, end %#ok<NOCOM>
         u_rx = []; u_tx = []; u_log = []; u_hk = []; delete(odr);
+        add_log('panel closed'); rec_close();
         delete(fig);
     end
 
@@ -1144,7 +1369,18 @@ start(tmr);
 
     function b = btn(parent, txt, cb)
         b = uibutton(parent, 'Text', txt, 'FontSize', FM, 'FontName', F, 'BackgroundColor', T.raised, ...
-                     'FontColor', T.ink, 'ButtonPushedFcn', cb);
+                     'FontColor', T.ink, 'ButtonPushedFcn', @(src, e) then_refocus(cb, src, e));
+    end
+
+    function then_refocus(cb, src, e)
+        % A clicked button (or slider, switch) keeps keyboard focus and Esc
+        % then never reaches the window's key handler. Hand focus back.
+        cb(src, e);
+        refocus();
+    end
+
+    function refocus()
+        try, focus(fig); catch, end %#ok<NOCOM>
     end
 
     function f = numrow(g, r, name, val, hint, lims)
@@ -1181,7 +1417,9 @@ function P = load_prefs()
 D = struct('stm32_ip', '192.168.1.10', 'local_ip', '192.168.1.5', 'rail_travel', 12, ...
            'pulley_circ', 0.072, 'links_wired', 1, 'link_len', 0.30, 'theta_sign', 1, ...
            'sign_checked', false, 'stop_key', 'F9', 'python', 'pythonw', ...
-           'id', struct('type', 'free', 'amp', 0.2, 'dur', 15, 'f0', 0.2, 'f1', 15));
+           'id', struct('type', 'free', 'amp', 0.2, 'dur', 15, 'f0', 0.2, 'f1', 15), ...
+           'jog', struct('vel_ramp_on', true, 'vel_ramp', 10, 'vel_min', -15, 'vel_max', 15, ...
+                         'pos_trap_on', true, 'pos_vmax', 10, 'pos_accel', 20, 'pos_decel', 20));
 P = D;
 if ispref('pendulum_panel', 'P')
     Q = getpref('pendulum_panel', 'P');
@@ -1189,6 +1427,10 @@ if ispref('pendulum_panel', 'P')
         if isfield(Q, f{1}), P.(f{1}) = Q.(f{1}); end
     end
 end
+for f = fieldnames(D.jog)'   % jog settings added later keep their defaults
+    if ~isfield(P.jog, f{1}), P.jog.(f{1}) = D.jog.(f{1}); end
+end
+if P.jog.vel_min == -3 && P.jog.vel_max == 3, P.jog.vel_min = -15; P.jog.vel_max = 15; end   % first default was +-3
 if strcmpi(P.stop_key, 'F12'), P.stop_key = 'F9'; end   % Windows reserves F12 for the debugger: it can never register
 end
 
@@ -1222,7 +1464,10 @@ function f = decode_faults(m7, m4)
 d7 = {2, 'CAN TX failing (bus off or not wired)'; 3, 'No ODrive heartbeat on CAN'; ...
       0, 'Control loop overran its 200 us slot'; 1, 'Encoder SPI timeout'; 4, 'Rail limit hit'; ...
       5, 'Encoder frames rejected'; 6, 'ODrive axis fault or stale estimates during a run (run aborted)'; ...
-      7, 'M7 in Error_Handler'};
+      7, 'M7 in Error_Handler'; ...
+      8, 'Home refused or failed (homing switch already open/pressed, or not found): rail UNHOMED'; ...
+      9, 'Rail recovery refused: switch and cart position disagree, or stale zero. Check switches, Clear errors, Home'; ...
+      10, 'Panel link lost during a run it drives: stopped'; 11, 'M4 heartbeat stalled: every run stopped'};
 d4 = {0, 'M7 heartbeat stale'; 1, 'Malformed command rejected'; 2, 'ESP32 link CRC errors'; ...
       3, 'Inter-core semaphore timeout'; 4, 'UDP send failed'};
 f = {};

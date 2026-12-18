@@ -56,3 +56,6 @@ stm32h755_todo.md
 Thumbs.db
 *.swp
 *~
+
+# panel recordings (rec_load.m reads them)
+matlab/recordings/

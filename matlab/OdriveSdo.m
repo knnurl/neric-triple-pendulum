@@ -26,6 +26,8 @@ classdef OdriveSdo < handle
         stm32_ip = '192.168.1.10'
         cmd_port = 5005
         fw = ''                 % firmware version string of the loaded table
+        n_rx = 0                % reply datagrams received on 5008 (diagnostic)
+        n_unmatched = 0         % of those: bad magic, or an id no request is waiting for
     end
     properties (Access = private)
         u_tx; u_rx; ep; next_id; pending
@@ -47,7 +49,15 @@ classdef OdriveSdo < handle
             catch
                 o.u_tx = udpport("byte");
             end
-            o.u_rx = udpport("datagram", "LocalPort", 5008, "EnablePortSharing", true);
+            % Bind the PC's link address, not 0.0.0.0: Windows hands a unicast
+            % datagram to the most specific binding, so a wildcard socket can
+            % be starved by any other socket on 5008 (2026-12-15: the panel's
+            % wildcard socket saw no replies while a specific one got them all).
+            try
+                o.u_rx = udpport("datagram", "LocalHost", local_ip, "LocalPort", 5008, "EnablePortSharing", true);
+            catch
+                o.u_rx = udpport("datagram", "LocalPort", 5008, "EnablePortSharing", true);
+            end
             o.next_id = uint32(mod(floor(now * 86400), 2^24));
             o.pending = struct('id', {}, 'name', {}, 'type', {}, 'op', {}, 't0', {});
         end
@@ -87,15 +97,16 @@ classdef OdriveSdo < handle
             n = o.u_rx.NumDatagramsAvailable;
             if n == 0, return; end
             dg = read(o.u_rx, n, "uint8");
+            o.n_rx = o.n_rx + numel(dg);
             for k = 1:numel(dg)
                 b = uint8(dg(k).Data(:))';
-                if numel(b) < 16 || typecast(b(1:4), 'uint32') ~= o.REPLY_MAGIC, continue; end
+                if numel(b) < 16 || typecast(b(1:4), 'uint32') ~= o.REPLY_MAGIC, o.n_unmatched = o.n_unmatched + 1; continue; end
                 id  = typecast(b(5:8), 'uint32');
                 raw = typecast(b(9:12), 'uint32');
                 epr = typecast(b(13:14), 'uint16');
                 st  = double(b(15));
                 i = find([o.pending.id] == id, 1);
-                if isempty(i), continue; end
+                if isempty(i), o.n_unmatched = o.n_unmatched + 1; continue; end
                 r = o.pending(i); o.pending(i) = [];
                 if r.op == o.OP_VERSION
                     v = sprintf('hw %d.%d  fw %d.%d.%d', bitshift(epr, -8), bitand(epr, 255), ...
