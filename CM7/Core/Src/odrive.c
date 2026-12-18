@@ -318,8 +318,9 @@ bool Odrive_Tick(uint32_t now_ms)
     if (alive && !s_link_alive) {
         /* Recovered — clear the fault bit. */
         g_shared.m7_fault_flags &= ~(uint32_t)M7_FAULT_ODRIVE_HB_LOST;
-    } else if (!alive && s_link_alive) {
-        /* Just lost the link. */
+    } else if (!alive && !(g_shared.m7_fault_flags & M7_FAULT_ODRIVE_HB_LOST)) {
+        /* Lost the link, or Clear errors wiped the bit while it is still
+         * down (2026-12-18: it stayed clear with the ODrive off). */
         g_shared.m7_fault_flags |= M7_FAULT_ODRIVE_HB_LOST;
     }
     s_link_alive = alive;
