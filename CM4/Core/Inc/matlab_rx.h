@@ -87,6 +87,9 @@ extern "C" {
 #define MATLAB_CMD_SDO            0x0Au   /* payload: u8 op (0 read, 1 write, 2 get version),
                                              u8 pad, u16 endpoint, u32 value, u32 req_id.
                                              Answer: one SdoReplyPacket_t to MATLAB_SDO_REPLY_PORT. */
+#define MATLAB_CMD_KEEPALIVE      0x0Bu   /* no payload: the panel sends it every tick. Counts in
+                                             g_shared.link_rx_count only (command_seq untouched);
+                                             the M7 stops panel-driven runs if packets stop. */
 
 /* ODrive SDO bridge reply (M4 -> MATLAB), sent once per answered request. */
 #define MATLAB_SDO_REPLY_PORT     5008u

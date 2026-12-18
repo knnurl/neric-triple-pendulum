@@ -273,6 +273,7 @@ static void udp_rx_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         s_bad_magic_cnt++;
         return;
     }
+    g_shared.link_rx_count++;   /* link alive (M7 link watchdog); only writer: tcpip_thread */
 
     const uint8_t *payload     = buf + sizeof(MatlabCmdHeader_t);
     size_t         payload_len = (size_t)len - sizeof(MatlabCmdHeader_t);
@@ -287,6 +288,7 @@ static void udp_rx_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     case MATLAB_CMD_ZERO_UPRIGHT: apply_zero_upright(payload, payload_len);  break;
     case MATLAB_CMD_SYSID_RUN:    apply_sysid_run(payload, payload_len);     break;
     case MATLAB_CMD_SDO:          apply_sdo(payload, payload_len);           break;
+    case MATLAB_CMD_KEEPALIVE:    break;                                     /* counted above */
     default:
         s_bad_cmd_cnt++;
         break;

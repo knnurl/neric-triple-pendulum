@@ -55,7 +55,7 @@ Balancing one pendulum is a textbook exercise. What this project is actually abo
 
 ![Boards and data flow](docs/img/system_simple.svg)
 
-**The M7 owns everything that must not miss a deadline.** A 5 kHz timer interrupt reads link 1's encoder, takes joints 2 and 3 from the radio samples the M4 has timed, estimates the state (cart position and velocity, each joint's angle and rate), runs the controller (estimator and controller at 1 kHz), and streams a command to the motor over CAN on every tick. That same command stream doubles as the motor's watchdog feed: if the M7 ever stops, the motor stops.
+**The M7 owns everything that must not miss a deadline.** A 5 kHz timer interrupt reads link 1's encoder, takes joints 2 and 3 from the radio samples the M4 has timed, estimates the state (cart position and velocity, each joint's angle and rate), runs the controller (estimator and controller at 1 kHz), and streams a command to the motor over CAN on every tick. That same command stream doubles as the motor's watchdog feed: if the M7 ever stops, the motor stops. The M7 in turn watches the other side: a run the panel drives (remote jog, balance, swing-up, system ID) stops if the panel's packets, keepalive included, stop for 0.5 s, and every run stops if the M4's heartbeat stalls for 0.3 s.
 
 **The M4 owns everything that talks.** Six FreeRTOS tasks handle UDP telemetry to MATLAB (100 Hz), the command channel, a high-rate logging stream for system identification, the UART link to the demo console, the UART from the base receiver that carries joints 2 and 3, and a heartbeat-gated hardware watchdog. It runs **zero** control math.
 

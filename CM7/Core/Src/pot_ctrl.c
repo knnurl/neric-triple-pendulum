@@ -53,6 +53,11 @@ extern ADC_HandleTypeDef hadc1;
  * gate POS_ARM_BAND_REV instead — the source must come to the cart.) */
 #define REMOTE_VEL_ZERO_EPS   (VEL_MAX * (float)VEL_CENTRE_DB_PCT / 100.0f)  /* rev/s */
 
+/* Link watchdog (2026-12-18). The panel sends a KEEPALIVE every 50 ms tick;
+ * the M4 bumps m4_heartbeat with every 100 Hz telemetry frame. */
+#define LINK_TIMEOUT_MS       500u       /* panel quiet this long: stop panel-driven runs */
+#define M4_HB_TIMEOUT_MS      300u       /* M4 heartbeat stalled: stop every powered run */
+
 /* ADC */
 #define ADC_FULL_SCALE        65535U
 #define ADC_DEADBAND_PCT      2U
@@ -226,6 +231,45 @@ void PotCtrl_Tick(void)
         update_leds(s_state, true);
     }
     s_rl_active_prev = rl_active;
+
+    /* ---- Link watchdog (2026-12-18) ------------------------------------ *
+     * Panel link: link_rx_count moves with every panel packet (KEEPALIVE
+     * included). A run the panel drives (REMOTE jog, balance, swing-up,
+     * system ID) stops if it stays still for LINK_TIMEOUT_MS. The check arms
+     * on the first packet and disarms when it fires, until packets resume, so
+     * a run started from the button without a panel is unaffected.
+     * M4: m4_heartbeat stalled for M4_HB_TIMEOUT_MS stops ANY powered run (no
+     * telemetry, no remote stop, no joint 2/3 data). Both use the panel STOP
+     * path. Not while RailLimits owns the motor; its recovery ends in
+     * POSITION_CONTROL, and the next tick catches that. */
+    {
+        static uint32_t s_link_cnt = 0u, s_link_ms = 0u, s_hb = 0u, s_hb_ms = 0u;
+        static bool     s_link_armed = false;
+        uint32_t now = HAL_GetTick();
+        uint32_t c   = g_shared.link_rx_count;
+        if (c != s_link_cnt) { s_link_cnt = c; s_link_ms = now; s_link_armed = true; }
+        uint32_t hb  = g_shared.m4_heartbeat;
+        if (hb != s_hb)      { s_hb = hb; s_hb_ms = now; }
+
+        bool panel_run = (s_state == POT_STATE_EXTERNAL) ||
+                         (remote_active && (s_state == POT_STATE_POSITION_CONTROL ||
+                                            s_state == POT_STATE_VELOCITY_CONTROL));
+        uint32_t fault = 0u;
+        if (s_state != POT_STATE_IDLE && (now - s_hb_ms) > M4_HB_TIMEOUT_MS) {
+            fault = M7_FAULT_M4_STALE;
+        } else if (panel_run && s_link_armed && (now - s_link_ms) > LINK_TIMEOUT_MS) {
+            fault = M7_FAULT_LINK_LOST;
+        }
+        if (fault != 0u && !rl_active) {
+            if (fault == M7_FAULT_LINK_LOST) s_link_armed = false;
+            exit_to_idle();
+            s_state = POT_STATE_IDLE;
+            update_leds(s_state, false);
+            __disable_irq();
+            g_shared.m7_fault_flags |= fault;   /* ISR also writes this word */
+            __enable_irq();
+        }
+    }
 
     /* ---- Remote commands from MATLAB / ESP32 (via M4 shared state) ---- *
      * command_seq is bumped by M4 on every accepted command. We track the

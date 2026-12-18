@@ -112,6 +112,14 @@ extern "C" {
                                               is far away (stale zero). Motor idled,
                                               latched and UNHOMED: check switches,
                                               Clear errors, Home again (2026-12-17). */
+#define M7_FAULT_LINK_LOST      (1u << 10) /* The panel went quiet (no packet, keepalive
+                                              included, for LINK_TIMEOUT_MS) during a
+                                              run it drives: REMOTE jog, balance,
+                                              swing-up or system ID. Run stopped, axis
+                                              idled (2026-12-18). */
+#define M7_FAULT_M4_STALE       (1u << 11) /* The M4 heartbeat stopped (M4 hung or
+                                              reset): every powered run stopped, axis
+                                              idled (2026-12-18). */
 #define M7_FAULT_INIT_FAIL      (1u << 7)  /* M7 hit Error_Handler (init/HAL failure)
                                               and is dead in its blink loop; stamped
                                               by Error_Handler itself, which also
@@ -295,6 +303,12 @@ typedef struct {
                                             as the display's radio heard the node */
     volatile uint16_t joint_age_us;      /* M7: newest sample's age at the last tick,
                                             saturates at 0xFFFF (0 = none yet) */
+
+    /* --- Panel link watchdog (appended 2026-12-18) ---------------------- */
+    volatile uint32_t link_rx_count;     /* M4 (matlab_rx.c): MATLAB packets with a
+                                            valid magic, KEEPALIVE included. The M7
+                                            stops panel-driven runs when it stops
+                                            moving (pot_ctrl.c, M7_FAULT_LINK_LOST) */
 
 } SharedState_t;
 
