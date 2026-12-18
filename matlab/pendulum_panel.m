@@ -333,8 +333,8 @@ start(tmr);
         jg.go_home = btn(g, 'Home end', @(~, ~) jog_pos(SOFT_MARGIN)); jg.go_home.Layout.Row = 7; jg.go_home.Layout.Column = 1;
         jg.go_mid = btn(g, 'Centre', @(~, ~) jog_pos(P.rail_travel / 2)); jg.go_mid.Layout.Row = 7; jg.go_mid.Layout.Column = 2;
         jg.go_far = btn(g, 'Far end', @(~, ~) jog_pos(P.rail_travel - SOFT_MARGIN)); jg.go_far.Layout.Row = 7; jg.go_far.Layout.Column = 3;
-        jogrow(g, 8, {'Trapezoid', 'pos_trap_on'}, {'top speed rev/s', 'pos_vmax', [0.1 10]; ...
-               'accel rev/s²', 'pos_accel', [0.1 200]; 'decel rev/s²', 'pos_decel', [0.1 200]});
+        jogrow(g, 8, {'Trapezoid', 'pos_trap_on'}, {'top speed rev/s', 'pos_vmax', [0.1 20]; ...
+               'accel rev/s²', 'pos_accel', [0.1 100]; 'decel rev/s²', 'pos_decel', [0.1 100]});
         h = head(g, 'Velocity', 'motor rev/s; the cart follows while you drag; key 0 sets zero'); h.Layout.Row = 10; h.Layout.Column = [1 4];
         jg.vel = uislider(g, 'Limits', [-3 3], 'MajorTicks', -3:3, 'MinorTicks', -3:0.5:3, 'FontColor', T.ink2, 'FontSize', FS, ...
                           'ValueChangingFcn', @(~, e) jog_vel(e.Value, true), ...
@@ -1431,6 +1431,12 @@ for f = fieldnames(D.jog)'   % jog settings added later keep their defaults
     if ~isfield(P.jog, f{1}), P.jog.(f{1}) = D.jog.(f{1}); end
 end
 if P.jog.vel_min == -3 && P.jog.vel_max == 3, P.jog.vel_min = -15; P.jog.vel_max = 15; end   % first default was +-3
+P.jog.vel_ramp_on = true;   % the velocity ramp starts on at every launch (the rate is kept)
+lim = struct('vel_ramp', [0.1 200], 'vel_min', [-15 -0.1], 'vel_max', [0.1 15], ...   % = the Jog tab field limits
+             'pos_vmax', [0.1 20], 'pos_accel', [0.1 100], 'pos_decel', [0.1 100]);
+for f = fieldnames(lim)'   % a saved value outside its field's limits would stop the tab building
+    P.jog.(f{1}) = min(max(P.jog.(f{1}), lim.(f{1})(1)), lim.(f{1})(2));
+end
 if strcmpi(P.stop_key, 'F12'), P.stop_key = 'F9'; end   % Windows reserves F12 for the debugger: it can never register
 end
 
